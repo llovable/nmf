@@ -230,6 +230,10 @@ def run_baselines(train, val, test):
 
 
 def load_v7(ckpt_path, dim_r, dim_p, dim_m, device):
+    import sys
+    old = str(Path(__file__).resolve().parent / "archive" / "old_ver")
+    if old not in sys.path:
+        sys.path.insert(0, old)
     from models_v6 import FrozenRidge, MOCHIGated
     from train_v6 import TrainerV6
 

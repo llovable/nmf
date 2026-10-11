@@ -7,14 +7,12 @@
 | 파일 | 역할 |
 |---|---|
 | `prepare_gate_data.py` | TCGA 종양 정렬, train/val/test |
-| `models_nmf_tf.py` | 보고 모형: AE 은닉 + NMF 토큰 + 저랭크 잔차 |
+| `models_nmf_tf.py` | 현재 모형. 5안은 이 파일의 분리·경로 배치·성분 토큰 |
 | `train_nmf_tf.py` | **현재 학습** |
+| `scripts/train_stage5.sh` | 5안 사다리. 절차는 `RUNBOOK_stage5.md` |
+| `eval_amplitude.py` | 경로 진폭 → 군집·차등발현. 다섯 arm 채점 |
 | `eval_biology.py` | 경로·환자구조·교차오믹스 보존 |
-| `eval_amplitude.py` | 경로 진폭 수축 → 군집·차등발현 |
-| `eval_mcar_mnar.py` | 칸 결측 MCAR/MNAR |
 | `official_wrap.py` / `mimir_wrap.py` | 비교군 래퍼 |
-| `models.py` | Generator / ConditionalCritic (공용) |
-| `evaluate_imputation.py` | 가린 칸만 채점 |
 
 ## 데이터·결과
 
@@ -38,8 +36,10 @@ pip install -r ../requirements.txt
 bash scripts/fetch_brca.sh
 # NVIDIA GPU가 있을 때만 torch CUDA 휠을 깐 뒤:
 # pip install torch --index-url https://download.pytorch.org/whl/cu124
-bash scripts/run_next_experiments.sh
+bash scripts/train_stage5.sh
 ```
+
+`scripts/run_next_experiments.sh`는 5안 이전의 표 7–9 재학습이다.
 
 단일 학습만 돌리려면:
 
@@ -49,5 +49,5 @@ python train_nmf_tf.py --gpu 0 --data_dir processed_data/gate_brca \
   --gamma_nonneg --w_head_act softplus --gan_to_mse 0
 ```
 
-체크포인트: `results/current/lr_{brca,luad,kirc}_hybrid/nmf_tf_best.ckpt`  
+체크포인트: `results/current/lr_stage5/` (5안), `results/current/lr_ctl/` (다섯 arm)  
 그림: `paper/figures/fig1_pathway_knockout.pdf`
