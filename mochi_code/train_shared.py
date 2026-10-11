@@ -187,8 +187,9 @@ def block_zrmse(model, ds, device):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data_dir", default="/home/dyan/nmf/mochi_code/processed_data/gate_brca")
-    ap.add_argument("--save_dir", default="/home/dyan/nmf/mochi_code/results/current/gate_shared")
+    here = Path(__file__).resolve().parent
+    ap.add_argument("--data_dir", default=str(here / "processed_data" / "gate_brca"))
+    ap.add_argument("--save_dir", default=str(here / "results" / "experiments" / "gate_shared"))
     ap.add_argument("--gpu", type=int, default=0)
     ap.add_argument("--epochs1", type=int, default=70)
     ap.add_argument("--epochs2", type=int, default=150)

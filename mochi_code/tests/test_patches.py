@@ -201,17 +201,16 @@ def test_c():
 
 
 def test_d():
-    """레거시 비교군의 NMF 손실 정의가 조용히 바뀌지 않는지 지킨다.
+    """NMF 손실 정의가 조용히 바뀌지 않는지 지킨다.
 
-    nmf_recon_loss의 기본값이 nonneg=True로 바뀌었으므로, 논문 표의 MOCHI-v5
-    수치를 만든 train_gate.py / compare_gate.py 경로는 nonneg를 **명시적으로**
-    넘겨야 한다. 명시하지 않으면 v5를 재학습할 때 손실이 달라져 표가 재현되지
-    않는다. 소스를 AST로 훑어 모든 호출이 nonneg를 명시하는지 확인한다.
+    nmf_recon_loss의 기본값이 nonneg=True이므로, 옛 경로(train_gate.py)는 nonneg를
+    **명시적으로** 넘겨야 하고, 보고 모형(train_nmf_tf.py)은 --nmf_nonneg 플래그를
+    따라야 한다. 소스를 AST로 훑어 확인한다.
     """
     import ast
-    print("D) 레거시 비교군 손실 정의 고정")
+    print("D) NMF 손실 정의 고정")
     root = Path(__file__).resolve().parent.parent
-    for fname in ("train_gate.py", "compare_gate.py"):
+    for fname in ("train_gate.py",):
         tree = ast.parse((root / fname).read_text())
         calls = [n for n in ast.walk(tree)
                  if isinstance(n, ast.Call)
@@ -224,7 +223,7 @@ def test_d():
                   if any(kw.arg == "nonneg" and isinstance(kw.value, ast.Constant)
                          and kw.value.value is False for kw in c.keywords)]
         check(f"{fname}의 모든 호출이 nonneg=False로 고정", len(pinned) == len(calls),
-              f"{len(pinned)}/{len(calls)}건 고정 — 표의 MOCHI-v5 정의 보존")
+              f"{len(pinned)}/{len(calls)}건 고정")
 
     # 보고 모형은 반대로 플래그를 따라가야 한다.
     tree = ast.parse((root / "train_nmf_tf.py").read_text())
@@ -239,99 +238,19 @@ def test_d():
           f"{len(via_flag)}/{len(calls)}건")
 
 
-def test_e():
-    """그림 1 파이프라인: eval 출력 -> CSV -> 그림이 코드로 이어지는지.
-
-    합성 biology.tsv / eval_summary.tsv를 만들어 make_source_data.py를 돌리고,
-    나온 CSV로 plot_pathway_knockout.py가 실제로 렌더되는지 확인한다.
-    수치가 없을 때 조용히 넘어가지 않고 멈추는지도 함께 본다.
-    """
-    import subprocess, sys, tempfile
-    import pandas as pd
-    print("E) 그림 1 원자료 생성 파이프라인")
-    figdir = Path(__file__).resolve().parent.parent / "paper" / "figures"
-    cohorts = ["BRCA", "LUAD", "KIRC"]
-
-    with tempfile.TemporaryDirectory() as td:
-        td = Path(td)
-        bio_args, abl_args = [], []
-        for ci, c in enumerate(cohorts):
-            rows = []
-            for meth, sd, r in (("mean", 0.0, 0.0), ("Ridge-2to1", 0.75, 0.72),
-                                ("MIMIR", 0.88, 0.80), ("MOCHI", 0.97 - 0.05 * ci, 0.66),
-                                ("MOCHI-knockout", 0.55 - 0.05 * ci, 0.71)):
-                rows.append({"modality": "rna", "method": meth,
-                             "pathway_sd_ratio": sd, "pathway_r": r})
-            bp = td / f"biology_{c}.tsv"
-            pd.DataFrame(rows).to_csv(bp, sep="\t", index=False)
-            bio_args.append(f"{c}={bp}")
-
-            arows = []
-            for om, rep, kno in (("rna", 0.80, 0.81), ("methyl", 0.62, 0.63),
-                                 ("protein", 0.43, 0.41)):
-                for meth, setting, z in (("MOCHI", "self-w10", rep),
-                                         ("MOCHI-knockout", "ablation", kno)):
-                    arows.append({"method": meth, "setting": setting,
-                                  "mechanism": "block", "split": "test", "rate": 1.0,
-                                  "missing": om, "modality": om, "z_rmse": z})
-            ap_ = td / f"ablate_{c}.tsv"
-            pd.DataFrame(arows).to_csv(ap_, sep="\t", index=False)
-            abl_args.append(f"{c}={ap_}")
-
-        out_csv = td / "source_pathway_knockout.csv"
-        res = subprocess.run(
-            [sys.executable, str(figdir / "make_source_data.py"),
-             "--biology", *bio_args, "--ablation", *abl_args, "--out", str(out_csv)],
-            capture_output=True, text=True)
-        check("make_source_data.py가 정상 종료", res.returncode == 0,
-              res.stderr.strip().splitlines()[-1] if res.returncode else "")
-        if res.returncode:
-            return
-
-        df = pd.read_csv(out_csv)
-        check("Panel A에 두 지표가 모두 있다",
-              set(df[df.panel == "A"].metric) == {"pathway_sd_ratio", "pathway_r"},
-              f"{sorted(set(df[df.panel == 'A'].metric))}")
-        check("Panel B에 코호트 3 × 지표 2 × 조건 2 = 12행",
-              len(df[df.panel == "B"]) == 12, f"{len(df[df.panel == 'B'])}행")
-        c_prot = df[(df.panel == "C") & (df.omics == "protein")].value
-        check("Panel C의 delta가 knockout − MOCHI로 계산된다",
-              bool((c_prot < 0).all()),
-              f"protein delta = {[round(v, 4) for v in c_prot]} (0.41 − 0.43 = −0.02)")
-
-        # 스크립트를 실제 파일로 복사해 그대로 실행한다 (HERE = 스크립트 위치).
-        import shutil
-        sandbox = td / "figs"
-        sandbox.mkdir()
-        shutil.copy(figdir / "plot_pathway_knockout.py", sandbox)
-        shutil.copy(out_csv, sandbox / "source_pathway_knockout.csv")
-        res3 = subprocess.run([sys.executable, str(sandbox / "plot_pathway_knockout.py")],
-                              capture_output=True, text=True)
-        png = sandbox / "fig1_pathway_knockout.png"
-        check("생성된 CSV로 그림이 렌더된다", res3.returncode == 0 and png.exists(),
-              (res3.stderr.strip().splitlines()[-1] if res3.returncode
-               else f"{png.stat().st_size} bytes"))
-
-        # 없는 행이 있으면 조용히 그려지지 않고 멈춰야 한다.
-        df[df.metric != "pathway_r"].to_csv(sandbox / "source_pathway_knockout.csv",
-                                            index=False)
-        res2 = subprocess.run([sys.executable, str(sandbox / "plot_pathway_knockout.py")],
-                              capture_output=True, text=True)
-        out = res2.stdout + res2.stderr
-        check("r 행이 빠지면 그림이 조용히 그려지지 않고 멈춘다",
-              res2.returncode != 0 and "pathway_r" in out and "make_source_data" in out,
-              "재생성 안내와 함께 종료")
-
-
 def test_f():
-    """MIMIR 패키지가 없어도 평가 스크립트를 import할 수 있어야 한다."""
-    print("F) MIMIR 소스 없이 eval import")
-    import eval_ablation  # noqa: F401
+    """MIMIR 패키지가 없어도 최종 평가 스크립트를 import할 수 있어야 한다."""
+    print("F) MIMIR 소스 없이 최종 평가 스크립트 import")
+    import eval_amplitude  # noqa: F401
     import eval_biology  # noqa: F401
-    import eval_mcar_mnar  # noqa: F401
-    import eval_nmf_tf  # noqa: F401
+    import eval_cell_rate  # noqa: F401
+    import eval_downstream  # noqa: F401
+    import eval_final_bench  # noqa: F401
+    import eval_survival  # noqa: F401
     import mimir_wrap
-    check("eval_biology / eval_ablation / eval_nmf_tf import", True)
+    import train_mimir  # noqa: F401
+    import train_official  # noqa: F401
+    check("eval_final_bench / survival / downstream / biology / amplitude / cell_rate import", True)
     check("frames_from_dir는 src 없이 존재", callable(mimir_wrap.frames_from_dir))
     if mimir_wrap._mimir_root() is None:
         try:
@@ -341,27 +260,9 @@ def test_f():
             check("src 없으면 ImportError", "MIMIR 소스" in str(e), str(e)[:80])
     else:
         check("설치된 MIMIR src를 찾는다", True, str(mimir_wrap._mimir_root()))
-
-
-def test_g():
-    """/dev/null 은 Path.exists()가 True라, 확장자·크기 가드가 없으면 EOFError."""
-    import tempfile
-    from eval_nmf_tf import _is_ckpt
-    print("G) 체크포인트 경로 가드")
-    check("/dev/null은 체크포인트가 아니다", not _is_ckpt("/dev/null"))
-    check("없는 경로는 체크포인트가 아니다", not _is_ckpt("/tmp/definitely_missing_v5.ckpt"))
-    with tempfile.NamedTemporaryFile(suffix=".ckpt") as f:
-        f.write(b"x" * 100)
-        f.flush()
-        check("1KB 이하 .ckpt는 거절", not _is_ckpt(f.name))
-    with tempfile.NamedTemporaryFile(suffix=".ckpt") as f:
-        f.write(b"x" * 2048)
-        f.flush()
-        check("실제 크기 .ckpt는 통과", _is_ckpt(f.name))
-    with tempfile.NamedTemporaryFile(suffix=".txt") as f:
-        f.write(b"x" * 2048)
-        f.flush()
-        check(".txt는 거절", not _is_ckpt(f.name))
+    code = Path(__file__).resolve().parent.parent
+    leaked = [f for f in code.glob("*.py") if "/home/dyan" in f.read_text()]
+    check("남은 .py 에 /home/dyan 절대 경로가 없다", not leaked, ", ".join(f.name for f in leaked))
 
 
 def test_h():
@@ -683,36 +584,39 @@ def test_l():
             "split_latent": False, "block_attn": True, "cell_attn": True,
             "content_tokens": False, "detach_w_head": False,
         }, ckpt)
-        out = root / "baselines.tsv"
+        _write_gate(data, "val", 12, dims, rng)
+        out = root / "bench"
         code = Path(__file__).resolve().parent.parent
         env = os.environ.copy()
         env["PYTHONPATH"] = str(code)
         proc = subprocess.run(
-            [sys.executable, str(code / "eval_baselines.py"),
-             "--data_dir", str(data), "--ckpt", str(ckpt),
-             "--split", "test", "--rate", "0.3", "--gpu", "0",
-             "--out", str(out)],
+            [sys.executable, str(code / "eval_final_bench.py"),
+             "--data_dir", str(data), "--split", "test", "--gpu", "0",
+             "--runs", f"MOCHI={ckpt}", f"MOCHI={ckpt}",
+             "--rates", "0.3", "--mask_seeds", "0", "1", "--si_rank", "3",
+             "--out_dir", str(out)],
             cwd=str(code), env=env, capture_output=True, text=True)
         tail = (proc.stdout + "\n" + proc.stderr)[-1500:]
-        check("eval_baselines.py가 합성 데이터로 끝난다", proc.returncode == 0, tail)
+        check("eval_final_bench.py가 합성 데이터로 끝난다", proc.returncode == 0, tail)
         if proc.returncode == 0:
-            df = pd.read_csv(out, sep="\t")
+            df = pd.read_csv(out / "eval_summary.tsv", sep="\t")
             methods = set(df["method"])
-            check("MOCHI·AE-only·KNN·softImpute 두 종류가 있다",
-                  {"MOCHI", "AE-only", "KNN", "softImpute", "softImpute-concat"} <= methods,
+            check("mean·Ridge·TOBMI·PIMMS·KNN·softImpute·MOCHI·AE-only 가 다 있다",
+                  {"mean", "Ridge", "TOBMI", "PIMMS-DAE", "KNN", "softImpute",
+                   "softImpute-concat", "MOCHI", "MOCHI:AE-only"} <= methods,
                   str(sorted(methods)))
-            check("AE-only는 부분 결측에만 있다",
-                  set(df.loc[df["method"] == "AE-only", "regime"]) == {"부분"})
-            blk = df[df["regime"] == "통째"]
-            for tgt, sub in blk.groupby("target"):
-                knn = float(sub.loc[sub["method"] == "KNN", "zrmse"].iloc[0])
-                si = float(sub.loc[sub["method"] == "softImpute", "zrmse"].iloc[0])
-                check(f"통째 {tgt}: KNN과 softImpute가 같다", abs(knn - si) < 1e-4,
-                      f"KNN={knn:.4f} softImpute={si:.4f}")
-                check(f"통째 {tgt}: 그 값이 1 근처(평균 찍기)", 0.85 < knn < 1.15,
-                      f"{knn:.4f}")
-            check("로그가 그 퇴화를 정상으로 말한다",
-                  "정상: 통째 결측에서 KNN과 softImpute가 같습니다" in proc.stdout)
+            check("AE-only 와 KNN 은 칸 결측에만 있다",
+                  set(df.loc[df["method"].isin(["MOCHI:AE-only", "KNN"]), "mechanism"]) == {"mcar", "mnar"})
+            check("블록 결측은 타깃 셋, 칸 결측은 MCAR·MNAR",
+                  set(df.loc[df["mechanism"] == "block", "missing"]) == {"protein", "rna", "methyl"}
+                  and set(df["mechanism"]) == {"block", "mcar", "mnar"})
+            mo = df[(df["method"] == "MOCHI") & (df["mechanism"] == "mcar") & (df["modality"] == "avg")]
+            check("같은 이름을 두 번 주면 모델 시드 2개로 묶인다",
+                  len(mo) == 1 and int(mo["n_model"].iloc[0]) == 2 and int(mo["n_mask"].iloc[0]) == 2,
+                  mo.to_string(index=False) if len(mo) else "행 없음")
+            mean_blk = df[(df["method"] == "mean") & (df["mechanism"] == "block") & (df["modality"] == "avg")]
+            check("평균 대치의 블록 z-RMSE 가 1 근처", bool(((mean_blk["z_rmse"] - 1.0).abs() < 0.15).all()),
+                  str(mean_blk["z_rmse"].round(3).tolist()))
 
     script = code / "scripts" / "train_ablate_p0.sh"
     text = script.read_text()
@@ -794,7 +698,7 @@ def test_m():
     warn = "!! CUDA 가 없어 CPU 로 돕니다"
     check("평가 네 곳이 CPU면 같은 경고를 찍는다",
           all(warn in (code / name).read_text() for name in (
-              "eval_cell_rate.py", "eval_baselines.py",
+              "eval_cell_rate.py", "eval_final_bench.py",
               "eval_downstream.py", "eval_survival.py")))
     fetch = (code / "scripts" / "fetch_xena_cohort.sh").read_text()
     check("생존 테이블을 임상 행렬과 따로 받는다",
@@ -847,8 +751,7 @@ def test_m():
              "--data_dir", str(data), "--surv", str(surv),
              "--out_dir", str(out), "--gpu", "0",
              "--official_dir", str(empty_official),
-             "--v5_ckpt", str(base / "missing_v5.ckpt"),
-             "--v5_1to1", str(base / "missing_1to1.ckpt"),
+             "--mimir_dir", str(base / "no_mimir"),
              "--runs", f"MOCHI={ckpt}", f"GONE={base / 'nope.ckpt'}"],
             cwd=str(code), env=env, capture_output=True, text=True)
         tail = (proc.stdout + "\n" + proc.stderr)[-1800:]
@@ -857,8 +760,7 @@ def test_m():
         if proc.returncode == 0:
             check("MOCHI 체크포인트가 올라간다", "불러옴 MOCHI" in proc.stdout)
             check("없는 --runs 항목은 건너뛴다", "건너뜀] GONE" in proc.stdout)
-            check("옛 MOCHI-v5 둘을 건너뛴다",
-                  proc.stdout.count("[건너뜀] MOCHI-v5") == 2)
+            check("MIMIR 폴더가 없으면 건너뛴다", "[건너뜀] MIMIR" in proc.stdout)
             check("공식 구현 둘을 건너뛴다",
                   "OmicsNMF-official" in proc.stdout and "OmiTrans-official" in proc.stdout
                   and "불러옴 OmicsNMF" not in proc.stdout)
@@ -875,7 +777,7 @@ def test_m():
 
 if __name__ == "__main__":
     torch.manual_seed(0)
-    test_a(); test_b(); test_c(); test_d(); test_e(); test_f(); test_g(); test_h(); test_i()
+    test_a(); test_b(); test_c(); test_d(); test_f(); test_h(); test_i()
     test_j(); test_k(); test_l(); test_m()
     print()
     if FAILS:

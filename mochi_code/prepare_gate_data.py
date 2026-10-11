@@ -130,10 +130,12 @@ def save_split_matrices(df, train, val, test, out_dir, prefix):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--rna", default="/home/dyan/TCGA-BRCA.star_tpm.tsv.gz")
-    ap.add_argument("--methy", default="/home/dyan/TCGA-BRCA.methylation450.tsv.gz")
-    ap.add_argument("--protein", default="/home/dyan/TCGA-BRCA.protein.tsv.gz")
-    ap.add_argument("--out_dir", default="/home/dyan/nmf/mochi_code/processed_data/gate_brca")
+    here = Path(__file__).resolve().parent
+    raw = here.parent / "raw_data"          # scripts/fetch_xena_cohort.sh 가 받는 자리
+    ap.add_argument("--rna", default=str(raw / "TCGA-BRCA.star_tpm.tsv.gz"))
+    ap.add_argument("--methy", default=str(raw / "TCGA-BRCA.methylation450.tsv.gz"))
+    ap.add_argument("--protein", default=str(raw / "TCGA-BRCA.protein.tsv.gz"))
+    ap.add_argument("--out_dir", default=str(here / "processed_data" / "gate_brca"))
     ap.add_argument("--rna_k", type=int, default=2000)
     ap.add_argument("--methy_k", type=int, default=5000)
     ap.add_argument("--protein_k", type=int, default=None)

@@ -20,9 +20,8 @@ import torch
 from scipy.stats import hypergeom, ttest_ind
 from sklearn.linear_model import RidgeCV
 
-from compare_gate import RIDGE_ALPHAS
-from eval_mcar_mnar import MODS, apply_zero
-from eval_v5_noise import _get, _obs
+from eval_common import (CLINICAL_DIR, DATA_DIR, MODS, RESULTS_DIR, RIDGE_ALPHAS, _get, _obs,
+                         apply_zero)
 from missingness import block_mask
 from models_nmf_tf import load_nmf_tf, predict_nmf_tf
 from train_gate import TripleSplitDataset
@@ -119,25 +118,20 @@ def welch_t(X, y):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data_dir", default="/home/dyan/nmf/mochi_code/processed_data/gate_brca")
-    clin = "/home/dyan/nmf/mochi_code/processed_data/clinical"
-    ap.add_argument("--probemap", default=f"{clin}/gencode.probeMap")
-    ap.add_argument("--gmt", default=f"{clin}/hallmark.gmt")
-    ap.add_argument("--clinical", default=f"{clin}/BRCA_clinicalMatrix")
+    ap.add_argument("--data_dir", default=str(DATA_DIR / "gate_brca"))
+    ap.add_argument("--probemap", default=str(CLINICAL_DIR / "gencode.probeMap"))
+    ap.add_argument("--gmt", default=str(CLINICAL_DIR / "hallmark.gmt"))
+    ap.add_argument("--clinical", default=str(CLINICAL_DIR / "BRCA_clinicalMatrix"))
     ap.add_argument("--label_col", default="ER_Status_nature2012")
-    ap.add_argument("--methylmap", default=f"{clin}/methyl450.probeMap")
-    ap.add_argument("--mimir_dir", default="/home/dyan/nmf/mochi_code/results/current/mimir")
-    ap.add_argument("--out_dir", default="/home/dyan/nmf/mochi_code/results/current/gate_biology")
+    ap.add_argument("--methylmap", default=str(CLINICAL_DIR / "methyl450.probeMap"))
+    ap.add_argument("--mimir_dir", default=str(RESULTS_DIR / "mimir_fixed" / "brca"))
+    ap.add_argument("--out_dir", default=str(RESULTS_DIR / "final_bio_brca"))
     ap.add_argument("--gpu", type=int, default=0)
+    # 기본값은 최종 모형(c2, 시드 0). 표 7·S5 는 scripts/eval_clinical.sh 가 넘기는
+    # c2·c1·lr_ctl/none·c3 × 시드 0–2 로 만들었다. "경로=gamma0" 을 붙이면 같은
+    # 가중치에서 저랭크 잔차만 끈 녹아웃이 된다.
     ap.add_argument("--runs", nargs="+", default=[
-        "MOCHI=/home/dyan/nmf/mochi_code/results/current/gate_nmf_tf_h/nmf_tf_best.ckpt",
-        # 같은 가중치에서 저랭크 잔차만 끈 녹아웃. 그림 1 Panel B가 이 행을 쓴다.
-        # 기본 실행에 넣어야 진폭(pathway_sd_ratio)과 함께 순서(pathway_r)에도
-        # 무슨 일이 일어나는지 매번 같이 나온다 — 둘 중 하나만 보고하면 안 된다.
-        "MOCHI-knockout=/home/dyan/nmf/mochi_code/results/current/gate_nmf_tf_h/nmf_tf_best.ckpt=gamma0",
-        "MOCHI-nogan=/home/dyan/nmf/mochi_code/results/current/gate_ablate_nogan/nmf_tf_best.ckpt",
-        "MOCHI-notf=/home/dyan/nmf/mochi_code/results/current/gate_ablate_mean/nmf_tf_best.ckpt",
-        "MOCHI-nonmf=/home/dyan/nmf/mochi_code/results/current/gate_ablate_nonmf/nmf_tf_best.ckpt",
+        f"MOCHI={RESULTS_DIR / 'lr_stage5c' / 'c2' / 'brca_s0' / 'nmf_tf_best.ckpt'}",
     ])
     args = ap.parse_args()
 

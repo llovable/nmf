@@ -77,7 +77,7 @@ For the cell-wise regime, 1→1 translators and TOBMI predict a layer from the o
 
 ## 3. Results
 
-### 3.1 Block-missing translation: MOCHI matches the strongest linear and deep baselines
+### 3.1 Block-missing translation: a linear model matches or beats both deep models
 
 **Table 1. Block-missing translation error (z-RMSE, test).**
 
@@ -103,7 +103,7 @@ Table 1 and Figure 1 report block-missing translation error for 15 methods on th
 
 First, the two shared-coordinate deep models are statistically indistinguishable: averaged over the three targets, MOCHI reaches 0.836 ± 0.012 (BRCA), 0.844 ± 0.006 (LUAD) and 0.868 ± 0.006 (KIRC) versus 0.830, 0.848 and 0.868 for the corrected MIMIR. The two models trade targets: MOCHI is better on the protein block in all three cohorts (0.903 vs 0.911, 0.912 vs 0.924, 0.941 vs 0.950) and MIMIR on the RNA block (0.781 vs 0.797, 0.829 vs 0.837, 0.808 vs 0.822), with methylation within 0.01.
 
-Second, a well-tuned linear baseline is not beaten. Ridge 2→1 attains the lowest average error in all cohorts (0.818, 0.836, 0.856), 0.01–0.02 below MOCHI and MIMIR, and Ridge 1→1 from RNA alone gives the best protein-block error (0.870, 0.895, 0.921). With 200–440 training patients and 487–5,000 targets per block, the translation problem is in a regime where linear shrinkage estimators are hard to improve on; the learning curve in Section 3.5 shows why.
+Second, at 200–440 training patients a linear ridge matches or beats both deep multi-omics models, and that is a finding about this sample size. Ridge 2→1 has the lowest average block error in every cohort (0.818, 0.836, 0.856). In BRCA the gap to MOCHI is 0.018, against a seed SD of 0.012, and the gap to MIMIR is 0.012; MOCHI and MIMIR themselves differ by 0.006, inside the seed SD. Ridge 1→1 from RNA alone is the best protein-block translator (0.870, 0.895, 0.921). Whole-omics translation with a few hundred patients and 487–5,000 targets is a problem a shrinkage estimator already solves. The learning curve (Section 3.5) is still falling at the full cohort, so depth has not yet been given the sample size at which it would pull ahead. The deep models earn their parameters on cell-wise imputation (Section 3.2), where a translator such as Ridge cannot use the target layer's own observed cells and trails by 0.15–0.17.
 
 Third, the remaining deep baselines are clearly worse: OmiTrans 0.869 and OmicsNMF 0.907 (BRCA), PIMMS-DAE 0.912–0.954, TOBMI 0.908–0.952, and softImpute-concat fails on protein blocks (1.86–2.08, worse than mean imputation) because a whole missing block leaves no anchor for the low-rank fit. The protein block is hard for every method (best 0.87–0.92): 487 RPPA antibodies predicted from RNA and methylation retain only 10–20 % of their variance, in line with the known weak transcript–protein coupling. Raw-scale RMSE, MAE and R² (Table S1) rank methods identically.
 
@@ -181,7 +181,7 @@ Table 2 gives the error at 30 % cell-wise missingness for every layer, Table 3 a
 
 Under MCAR, MOCHI is the most accurate method in all three cohorts at every rate from 30 % upward: at 30 % it reaches 0.665 ± 0.002 (BRCA), 0.686 ± 0.005 (LUAD) and 0.710 ± 0.005 (KIRC) against 0.680, 0.698 and 0.721 for MIMIR; the margin grows to 0.022–0.025 at 50–70 % missingness (e.g. BRCA 70 %: 0.800 vs 0.825) and remains 0.012–0.015 at 90 %. At 10 % the two are tied (±0.006). Within-layer methods are far behind (softImpute-concat 0.744–0.784, KNN 0.84–0.92 at 30 %), as are the concatenated denoising autoencoder (PIMMS-DAE 0.82–0.85) and all translation-only methods (≥ 0.80), which cannot use the layer's own observed cells.
 
-Under MNAR, where low values are preferentially missing, the picture is more balanced. MOCHI and MIMIR are tied at 30 % in BRCA (0.685 vs 0.686), and MIMIR is better by 0.004–0.013 in LUAD and KIRC at low rates. Adding the low-rank NMF residual to the decoder (MOCHI + NMF residual, Section 3.4) reverses this: 0.674 / 0.688 / 0.707 at 30 % and 0.767 / 0.779 / 0.780 at 70 %, versus 0.686 / 0.696 / 0.706 and 0.780 / 0.789 / 0.785 for MIMIR, at unchanged MCAR error. Under MNAR the within-layer baselines degrade sharply at high rates (softImpute-concat 0.95–1.43 at 70–90 %, KNN 1.3–2.0), whereas the cross-omics models stay below 0.81 even with 90 % of cells removed, because the other layers still constrain the patient's position.
+Under MNAR, where low values are preferentially missing, MOCHI and MIMIR are tied at 30 % in BRCA (0.685 vs 0.686), and MIMIR is lower by 0.004 in LUAD (0.696 vs 0.700) and by 0.009 in KIRC (0.706 vs 0.715). The low-rank residual discussed in Section 3.4 changes this average in BRCA and LUAD and leaves KIRC tied; it is reported there as a conditional mechanism, and the primary model remains the pre-specified full model. Under MNAR the within-layer baselines degrade sharply at high rates (softImpute-concat 0.95–1.43 at 70–90 %, KNN 1.3–2.0), whereas the cross-omics models stay below 0.81 even with 90 % of cells removed, because the other layers still constrain the patient's position.
 
 The per-layer breakdown (Table 2) shows that MOCHI's advantage is largest for the protein layer (BRCA MCAR 30 %: 0.629 vs 0.652 for MIMIR) and smallest for methylation, where all shared-coordinate models are within 0.01.
 
@@ -297,9 +297,43 @@ Table S2 isolates the contribution of cross-omics fusion by evaluating the same 
 | LUAD | resid_nmf0 | 0.724 ± 0.016 | 0.861 ± 0.039 | 0.247 ± 0.026 | 0.728 ± 0.034 |  |  |  |  | 3 |
 
 
+**Table S7. Validation check of the NMF residual (z-RMSE, 30% cell-wise).**
+
+| Cohort | Mechanism | Modality | MIMIR | MOCHI (full) | MOCHI + NMF residual | Δ residual (vs full) | Δ vs MIMIR |
+|---|---|---|---|---|---|---|---|
+| BRCA | MCAR | Protein (RPPA) | 0.711 | 0.686 ± 0.011 | 0.685 ± 0.011 | -0.000 | -0.025 |
+| BRCA | MCAR | RNA | 0.701 | 0.691 ± 0.003 | 0.691 ± 0.003 | -0.000 | -0.010 |
+| BRCA | MCAR | Methylation | 0.749 | 0.740 ± 0.003 | 0.740 ± 0.003 | -0.001 | -0.009 |
+| BRCA | MCAR | Average | 0.720 | 0.706 ± 0.005 | 0.705 ± 0.005 | -0.000 | -0.015 |
+| BRCA | MNAR | Protein (RPPA) | 0.669 | 0.664 ± 0.001 | 0.665 ± 0.001 | +0.000 | -0.005 |
+| BRCA | MNAR | RNA | 0.704 | 0.714 ± 0.002 | 0.701 ± 0.002 | -0.012 | -0.003 |
+| BRCA | MNAR | Methylation | 0.813 | 0.810 ± 0.004 | 0.789 ± 0.002 | -0.022 | -0.024 |
+| BRCA | MNAR | Average | 0.729 | 0.730 ± 0.002 | 0.718 ± 0.001 | -0.011 | -0.011 |
+| LUAD | MCAR | Protein (RPPA) | 0.729 | 0.716 ± 0.010 | 0.715 ± 0.010 | -0.001 | -0.014 |
+| LUAD | MCAR | RNA | 0.748 | 0.742 ± 0.004 | 0.741 ± 0.004 | -0.001 | -0.007 |
+| LUAD | MCAR | Methylation | 0.772 | 0.762 ± 0.004 | 0.762 ± 0.004 | -0.000 | -0.010 |
+| LUAD | MCAR | Average | 0.750 | 0.740 ± 0.002 | 0.739 ± 0.002 | -0.001 | -0.010 |
+| LUAD | MNAR | Protein (RPPA) | 0.683 | 0.681 ± 0.008 | 0.677 ± 0.008 | -0.004 | -0.006 |
+| LUAD | MNAR | RNA | 0.736 | 0.754 ± 0.006 | 0.743 ± 0.005 | -0.011 | +0.007 |
+| LUAD | MNAR | Methylation | 0.825 | 0.832 ± 0.011 | 0.811 ± 0.004 | -0.022 | -0.014 |
+| LUAD | MNAR | Average | 0.748 | 0.756 ± 0.005 | 0.744 ± 0.003 | -0.012 | -0.004 |
+| KIRC | MCAR | Protein (RPPA) | 0.634 | 0.611 ± 0.009 | 0.613 ± 0.012 | +0.002 | -0.021 |
+| KIRC | MCAR | RNA | 0.652 | 0.640 ± 0.003 | 0.643 ± 0.003 | +0.003 | -0.009 |
+| KIRC | MCAR | Methylation | 0.725 | 0.727 ± 0.003 | 0.728 ± 0.003 | +0.001 | +0.003 |
+| KIRC | MCAR | Average | 0.670 | 0.659 ± 0.004 | 0.661 ± 0.006 | +0.002 | -0.009 |
+| KIRC | MNAR | Protein (RPPA) | 0.586 | 0.582 ± 0.007 | 0.581 ± 0.010 | -0.001 | -0.005 |
+| KIRC | MNAR | RNA | 0.655 | 0.662 ± 0.007 | 0.649 ± 0.006 | -0.014 | -0.006 |
+| KIRC | MNAR | Methylation | 0.752 | 0.767 ± 0.003 | 0.752 ± 0.003 | -0.015 | -0.000 |
+| KIRC | MNAR | Average | 0.664 | 0.670 ± 0.004 | 0.660 ± 0.006 | -0.010 | -0.004 |
+
+
 The seven-arm ablation (Table 5; block path, three seeds) removes the NMF channels one at a time: the coefficient-head loss (w0), the output-space NMF regulariser (nmf0), both (lw0_nmf0), both plus the component tokens (none), or adds the low-rank residual (resid, resid_nmf0). On block translation all seven arms agree to within 0.003 in every cohort (BRCA 0.847–0.850, LUAD 0.857–0.861, KIRC 0.886–0.890), i.e. within one seed SD. The NMF prior therefore has no cost in block accuracy, and no benefit either; the same holds for the full model, where removing all NMF channels (MOCHI w/o NMF prior) changes the block average by +0.012 to +0.022 only because that arm also lacks the cell-path loss.
 
-The arms differ in the cell regime (Table S3). Under MNAR at 30 % the two residual arms are better than every aux-only arm by 0.016–0.021 in all cohorts (BRCA 0.672 vs 0.688, LUAD 0.684 vs 0.705, KIRC 0.702 vs 0.719), although these arms were trained without any cell-wise loss; under MCAR all arms are within 0.003. Motivated by this, we retrained the full model with the residual enabled (MOCHI + NMF residual; Tables 1–3). It kept the MCAR error of the full model (within ±0.004), reduced MNAR error by 0.008–0.017 at 30–70 % missingness in all cohorts, and left block error unchanged in BRCA and LUAD (+0.001, +0.002) with a 0.010 increase in KIRC. Because this variant was added after the ablation on the test split, we report it as a secondary configuration and base the primary claims on the pre-specified full model.
+The arms differ in the cell regime (Table S3). Under MNAR at 30 % the two residual arms are better than every aux-only arm by 0.016–0.021 in all cohorts (BRCA 0.672 vs 0.688, LUAD 0.684 vs 0.705, KIRC 0.702 vs 0.719), although these arms were trained without any cell-wise loss; under MCAR all arms are within 0.003.
+
+Adding the same residual to the pre-specified full model (Tables 1–3, "MOCHI + NMF residual") was done after that test-set ablation, so the residual is not the primary model and is not claimed to beat MIMIR. What the test split supports is narrower, and it is about where the residual acts. MCAR error is unchanged (within ±0.004 in every cohort). The MNAR average falls by 0.011 (BRCA), 0.012 (LUAD) and 0.008 (KIRC). Against MIMIR that is lower in two cohorts (BRCA 0.674 ± 0.003 vs 0.686, LUAD 0.688 ± 0.003 vs 0.696) and a tie in KIRC (0.707 ± 0.007 vs 0.706). The reduction sits in the high-dimensional layers and misses protein. At 30 % MNAR, methylation moves by −0.018 / −0.024 / −0.016 and RNA by −0.015 / −0.011 / −0.018 (BRCA / LUAD / KIRC), while protein (487 features) moves by −0.002, −0.002 and +0.006.
+
+Because the pattern was read off the test split, we repeated the comparison on the validation split (Table S7). Early stopping used validation MCAR cell error and did not use MNAR, so the MNAR comparison is a confirmation. It reproduces the split by mechanism and by layer. At 30 % MNAR the residual lowers the average by 0.011 / 0.012 / 0.010, methylation by 0.022 / 0.022 / 0.015 and RNA by 0.013 / 0.011 / 0.014, with protein within 0.004. At 30 % MCAR the average moves by −0.001, −0.001 and +0.002, and the same null holds at the other MCAR rates, which were not the selection criterion. Under MNAR the observed cells are a biased sample of the profile, so a low-rank non-negative structure supplies information the data no longer contain; under MCAR the observed cells are already a fair sample and the prior has nothing to add. Protein is low-dimensional to begin with, and the residual does not move it in either regime. This is a condition on an ablation arm, not a model we selected.
 
 Table S4 shows what the NMF channel adds beyond accuracy. With the residual, the amplitude of imputed Hallmark pathway scores is preserved (pathway SD ratio 0.999 ± 0.018 in BRCA versus 0.963 for the anchor and 0.926 without any NMF channel), i.e. the component-level reconstruction counteracts the shrinkage toward the mean that regression-type imputers produce, while pathway ordering (Spearman 0.67–0.69) and ER differential-expression recall (0.97–0.98) are unchanged. The coefficient head additionally returns, for every imputed block, 20 non-negative programme weights whose per-component correlation with the true coefficients reached 0.74–0.83 on training batches at convergence.
 
@@ -323,7 +357,7 @@ Table S4 shows what the NMF channel adds beyond accuracy. With the residual, the
 
 ![Figure 4. Learning curve of block translation error versus number of training patients.](figures/fig_nsweep.png)
 
-Retraining the block-path model on 100, 200 and 300 patients (Table 6, Figure 4) shows no plateau: in BRCA the average block error falls from 0.881 (n = 100) to 0.855 (200), 0.840 (300) and 0.830 (441), roughly −0.025 per doubling, and LUAD and KIRC follow the same curve (0.895 → 0.845 and 0.895 → 0.862 at their full sizes of 223 and 203). Seed SDs are 0.001–0.006, far smaller than the step between sample sizes. The RNA and methylation blocks gain most (BRCA RNA 0.857 → 0.788), the protein block least (0.921 → 0.905), consistent with the protein block being limited by the weak transcript–protein relationship rather than by sample size. The learning curve explains why linear ridge regression remains competitive at the current cohort sizes and indicates that the deep models, not the linear ones, stand to gain from larger multi-omics cohorts.
+Retraining the block-path model on 100, 200 and 300 patients (Table 6, Figure 4) shows no plateau: in BRCA the average block error falls from 0.881 (n = 100) to 0.855 (200), 0.840 (300) and 0.830 (441), roughly −0.025 per doubling, and LUAD and KIRC follow the same curve (0.895 → 0.845 and 0.895 → 0.862 at their full sizes of 223 and 203). Seed SDs are 0.001–0.006, far smaller than the step between sample sizes. The RNA and methylation blocks gain most (BRCA RNA 0.857 → 0.788), the protein block least (0.921 → 0.905), consistent with the protein block being limited by the weak transcript–protein relationship rather than by sample size. The curve is the evidence for the finding in Section 3.1. At every cohort in this study the block error is still falling at the largest available training set, by about 0.025 per doubling, so a linear ridge matching both deep models is a statement about sample size. The models that stand to gain from a larger multi-omics cohort are the deep ones.
 
 ### 3.6 Biological structure of imputed blocks
 

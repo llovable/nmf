@@ -27,9 +27,8 @@ from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import Pipeline
 
-from compare_gate import RIDGE_ALPHAS
-from eval_mcar_mnar import MODS, apply_zero
-from eval_v5_noise import _get, _obs
+from eval_common import (CLINICAL_DIR, DATA_DIR, MODS, RESULTS_DIR, RIDGE_ALPHAS, _get, _obs,
+                         apply_zero)
 from missingness import block_mask
 from models_nmf_tf import load_nmf_tf, predict_nmf_tf
 from train_gate import TripleSplitDataset
@@ -101,17 +100,15 @@ def boot_ci(y, s, seed=0, n=N_BOOT):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data_dir", default="/home/dyan/nmf/mochi_code/processed_data/gate_brca")
-    ap.add_argument("--clinical",
-                    default="/home/dyan/nmf/mochi_code/processed_data/clinical/BRCA_clinicalMatrix")
-    ap.add_argument("--mimir_dir", default="/home/dyan/nmf/mochi_code/results/current/mimir")
-    ap.add_argument("--out_dir", default="/home/dyan/nmf/mochi_code/results/current/gate_downstream")
+    ap.add_argument("--data_dir", default=str(DATA_DIR / "gate_brca"))
+    ap.add_argument("--clinical", default=str(CLINICAL_DIR / "BRCA_clinicalMatrix"))
+    ap.add_argument("--mimir_dir", default=str(RESULTS_DIR / "mimir_fixed" / "brca"))
+    ap.add_argument("--out_dir", default=str(RESULTS_DIR / "final_down_brca"))
     ap.add_argument("--gpu", type=int, default=0)
+    # 기본값은 최종 모형(c2, 시드 0). 표 8 은 scripts/eval_clinical.sh 가 넘기는
+    # c2·c1·lr_ctl/none·c3 × 시드 0–2 로 만들었다.
     ap.add_argument("--runs", nargs="+", default=[
-        "MOCHI=/home/dyan/nmf/mochi_code/results/current/gate_nmf_tf_h/nmf_tf_best.ckpt",
-        "MOCHI-nogan=/home/dyan/nmf/mochi_code/results/current/gate_ablate_nogan/nmf_tf_best.ckpt",
-        "MOCHI-notf=/home/dyan/nmf/mochi_code/results/current/gate_ablate_mean/nmf_tf_best.ckpt",
-        "MOCHI-nonmf=/home/dyan/nmf/mochi_code/results/current/gate_ablate_nonmf/nmf_tf_best.ckpt",
+        f"MOCHI={RESULTS_DIR / 'lr_stage5c' / 'c2' / 'brca_s0' / 'nmf_tf_best.ckpt'}",
     ])
     args = ap.parse_args()
 

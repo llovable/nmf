@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""같은 BRCA split에서 공식 OmicsNMF · OmiTrans 1→1을 학습한다."""
+"""공식 OmicsNMF · OmiTrans 1→1 을 우리 고정 분할(BRCA)에서 학습한다.
+
+최종 표의 OmicsNMF·OmiTrans 행은 이 스크립트의 기본값(OmicsNMF 80 에폭, OmiTrans
+100 에폭, patience 15, 검증 z-RMSE 로 조기 종료)으로 만든
+`results/current/official/{omicsnmf,omitrans}/<src>_to_<tgt>.ckpt` 이다. 공식
+train.py 와 달리 test 로더로 G 를 갱신하지 않는다. baselines/ 는 수정하지 않는다.
+
+    python train_official.py --gpu 0
+"""
 
 import argparse
 from pathlib import Path
@@ -42,8 +50,10 @@ def eval_pairs(models, getter, ev):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data_dir", default="/home/dyan/nmf/mochi_code/processed_data/gate_brca")
-    ap.add_argument("--save_dir", default="/home/dyan/nmf/mochi_code/results/current/official")
+    here = Path(__file__).resolve().parent
+    ap.add_argument("--data_dir", default=str(here / "processed_data" / "gate_brca"))
+    ap.add_argument("--save_dir", default=str(here / "results" / "current" / "official"))
+    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--which", default="both", choices=["omicsnmf", "omitrans", "both"])
     ap.add_argument("--epochs_onmf", type=int, default=80)
     ap.add_argument("--epochs_ot", type=int, default=100)
@@ -53,6 +63,8 @@ def main():
 
     device = torch.device(f"cuda:{args.gpu}" if torch.cuda.is_available() else "cpu")
     print(f"device: {device}")
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
     save_dir = Path(args.save_dir)
     save_dir.mkdir(parents=True, exist_ok=True)
 

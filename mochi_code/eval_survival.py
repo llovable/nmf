@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BRCA 631 스플릿에서 생존 평가.
+생존 평가 (표 9).
 
 Cox는 train에만 맞추고, C-index/KM은 test(및 val+test)에서만 본다.
 블록 결측: 타깃을 지운 뒤 여러 방법으로 채우고, 채운 행렬로 생존을 예측한다.
 
 --runs 이름=체크포인트 로 NMF-Transformer 모델을 몇 개든 넣을 수 있다.
-옛 비교 모델(MOCHI-v5 둘, 공식 OmicsNMF, 공식 OmiTrans)은 해당 파일이
+공식 OmicsNMF·OmiTrans 는 체크포인트가 있을 때만(BRCA), MIMIR 는 --mimir_dir 가
 있을 때만 쓰고, 없으면 건너뛴다. 그래서 그 파일이 없는 코호트에서도
-mean/TOBMI/Ridge 는 돈다. 이 넷은 학습 데이터만 있으면 된다.
-특징은 train PCA(15)로 줄인다. 예전처럼 같은 샘플에 Cox를 맞추고 채점하지 않는다.
+mean/TOBMI/Ridge 는 돈다. 특징은 train PCA(15)로 줄인다.
 """
 
 import argparse
@@ -23,17 +22,15 @@ from sklearn.decomposition import PCA
 from sklearn.linear_model import RidgeCV
 from sklearn.neighbors import NearestNeighbors
 
-from compare_gate import PAIRS_1TO1, PAIRS_2TO1, RIDGE_ALPHAS, load_v5
-from eval_v5_noise import load_1to1, predict_2to1
+from eval_common import (CLINICAL_DIR, DATA_DIR, MODS, PAIRS_1TO1, PAIRS_2TO1, RESULTS_DIR,
+                         RIDGE_ALPHAS, _get)
 from models_nmf_tf import load_nmf_tf, predict_nmf_tf
 from official_wrap import load_omicsnmf_ckpt, load_omitrans_ckpt
 from train_gate import TripleSplitDataset
 
 SRC_1TO1 = dict(PAIRS_1TO1)
 SRC_2TO1 = dict(PAIRS_2TO1)
-OFFICIAL_DIR = Path("/home/dyan/nmf/mochi_code/results/current/official")
 
-MODS = ("protein", "rna", "methyl")
 N_PC = 15
 
 
@@ -52,10 +49,6 @@ def load_survival(path, samples):
     out["OS.time"] = pd.to_numeric(out["OS.time"], errors="coerce")
     out["OS"] = pd.to_numeric(out["OS"], errors="coerce")
     return out
-
-
-def _get(ds, name):
-    return {"rna": ds.rna_f, "protein": ds.prot_f, "methyl": ds.methy_f}[name]
 
 
 def concat_omics(rna, prot, methy):
@@ -81,19 +74,6 @@ def tobmi_predict(Xtr, Ytr, Xev, k=10):
     nn = NearestNeighbors(n_neighbors=k, metric="euclidean").fit(Xtr)
     idx = nn.kneighbors(Xev, return_distance=False)
     return Ytr[idx].mean(axis=1)
-
-
-def load_official(official_dir, dim_r, dim_p, dim_m, device):
-    dim = {"rna": dim_r, "protein": dim_p, "methyl": dim_m}
-    onmf, ot = {}, {}
-    for tgt, src in PAIRS_1TO1:
-        onmf[tgt] = load_omicsnmf_ckpt(
-            Path(official_dir) / "omicsnmf" / f"{src}_to_{tgt}.ckpt",
-            dim[src], dim[tgt], device)
-        ot[tgt] = load_omitrans_ckpt(
-            Path(official_dir) / "omitrans" / f"{src}_to_{tgt}.ckpt",
-            dim[src], dim[tgt], device)
-    return onmf, ot
 
 
 def _pair_ckpts(official_dir, kind):
@@ -172,14 +152,6 @@ def impute_target(method, tgt, tabs, ctx):
         srcs = SRC_2TO1[tgt]
         out[tgt] = ctx["ridge2"][tgt].predict(_hstack(tabs, srcs))
         return out
-    if method == "MOCHI-v5-1to1":
-        pred = predict_2to1(ctx["mochi1"], tabs["rna"], tabs["protein"], tabs["methyl"], ctx["device"])
-        out[tgt] = pred[tgt]
-        return out
-    if method == "MOCHI-v5-2to1":
-        pred = predict_2to1(ctx["mochi2"], tabs["rna"], tabs["protein"], tabs["methyl"], ctx["device"])
-        out[tgt] = pred[tgt]
-        return out
     if method == "OmicsNMF-official":
         src = SRC_1TO1[tgt]
         out[tgt] = ctx["onmf"][tgt].predict_z(tabs[src])
@@ -232,23 +204,16 @@ def cox_cindex(train_X, train_y, eval_X, eval_y, n_pc=N_PC):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data_dir", default="/home/dyan/nmf/mochi_code/processed_data/gate_brca")
-    ap.add_argument("--surv", default="/home/dyan/nmf/mochi_code/processed_data/clinical/TCGA-BRCA.survival.tsv.gz")
+    ap.add_argument("--data_dir", default=str(DATA_DIR / "gate_brca"))
+    ap.add_argument("--surv", default=str(CLINICAL_DIR / "TCGA-BRCA.survival.tsv.gz"))
     ap.add_argument("--runs", nargs="*", default=[],
                     help="이름=체크포인트. NMF-Transformer 를 몇 개든 넣는다. "
                          "예: MOCHI=results/.../nmf_tf_best.ckpt. 파일이 없으면 그 이름만 건너뛴다")
-    ap.add_argument("--v5_ckpt",
-                    default="/home/dyan/nmf/mochi_code/results/current/gate_tri_v5/tri_best.ckpt",
-                    help="옛 MOCHI-v5 2→1. 파일이 없으면 건너뛴다")
-    ap.add_argument("--v5_1to1",
-                    default="/home/dyan/nmf/mochi_code/results/current/gate_compare/mochi_1to1.ckpt",
-                    help="옛 MOCHI-v5 1→1. 파일이 없으면 건너뛴다")
-    ap.add_argument("--official_dir",
-                    default="/home/dyan/nmf/mochi_code/results/current/official",
-                    help="공식 OmicsNMF·OmiTrans 폴더. 없는 가족은 건너뛴다")
-    ap.add_argument("--out_dir", default="/home/dyan/nmf/mochi_code/results/current/gate_v5_survival")
-    ap.add_argument("--mimir_dir", default="",
-                    help="공식 MIMIR 체크포인트 폴더(shared_best.pt). 없으면 건너뛴다")
+    ap.add_argument("--official_dir", default=str(RESULTS_DIR / "official"),
+                    help="공식 OmicsNMF·OmiTrans 폴더(BRCA 만 있음). 없는 가족은 건너뛴다. none 이면 끔")
+    ap.add_argument("--out_dir", default=str(RESULTS_DIR / "final_surv_brca"))
+    ap.add_argument("--mimir_dir", default=str(RESULTS_DIR / "mimir_fixed" / "brca"),
+                    help="누수 수정 MIMIR 체크포인트 폴더(shared_best.pt). 없으면 건너뛴다")
     ap.add_argument("--gpu", type=int, default=0)
     args = ap.parse_args()
 
@@ -292,19 +257,9 @@ def main():
         runs[name] = load_nmf_tf(path, device)
         print(f"  불러옴 {name}")
 
-    # 옛 네 모델은 파일이 있을 때만. 없으면 그 행이 빠질 뿐 전체는 돈다.
-    mochi1 = mochi2 = None
-    if args.v5_ckpt and Path(args.v5_ckpt).is_file():
-        mochi2 = load_v5(args.v5_ckpt, dim_r, dim_p, dim_m, device)
-        print("  불러옴 MOCHI-v5-2to1")
-    else:
-        print(f"  [건너뜀] MOCHI-v5-2to1: {args.v5_ckpt or '(경로 없음)'} 없음")
-    if args.v5_1to1 and Path(args.v5_1to1).is_file():
-        mochi1 = load_1to1(args.v5_1to1, dim_r, dim_p, dim_m, device)
-        print("  불러옴 MOCHI-v5-1to1")
-    else:
-        print(f"  [건너뜀] MOCHI-v5-1to1: {args.v5_1to1 or '(경로 없음)'} 없음")
-    onmf, ot = load_legacy_optional(args.official_dir, dim_r, dim_p, dim_m, device)
+    # 공식 구현은 파일이 있을 때만. 없으면 그 행이 빠질 뿐 전체는 돈다.
+    official_dir = "" if args.official_dir in ("", "none") else args.official_dir
+    onmf, ot = load_legacy_optional(official_dir, dim_r, dim_p, dim_m, device)
     mimir = mimir_mv = mimir_columns = None
     if args.mimir_dir and (Path(args.mimir_dir) / "shared_best.pt").is_file():
         from mimir_wrap import frames_from_dir, load_mimir
@@ -314,8 +269,7 @@ def main():
         print(f"  불러옴 MIMIR {args.mimir_dir}")
     elif args.mimir_dir:
         print(f"  [건너뜀] MIMIR: {args.mimir_dir} 에 shared_best.pt 없음")
-    if not runs and mochi1 is None and mochi2 is None and onmf is None and ot is None \
-            and mimir is None:
+    if not runs and onmf is None and ot is None and mimir is None:
         print("  (모델 없음 — mean/TOBMI/Ridge 만 비교합니다)")
 
     mats = {
@@ -327,8 +281,6 @@ def main():
         "train": mats["train"],
         "ridge1": ridge1,
         "ridge2": ridge2,
-        "mochi1": mochi1,
-        "mochi2": mochi2,
         "onmf": onmf,
         "ot": ot,
         "runs": runs,
@@ -350,12 +302,6 @@ def main():
         "TOBMI-1to1": "1to1", "TOBMI-2to1": "2to1",
         "Ridge-1to1": "1to1", "Ridge-2to1": "2to1",
     }
-    if mochi1 is not None:
-        methods.append("MOCHI-v5-1to1")
-        setting["MOCHI-v5-1to1"] = "1to1"
-    if mochi2 is not None:
-        methods.append("MOCHI-v5-2to1")
-        setting["MOCHI-v5-2to1"] = "2to1"
     if onmf is not None:
         methods.append("OmicsNMF-official")
         setting["OmicsNMF-official"] = "1to1"

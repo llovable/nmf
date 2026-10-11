@@ -19,12 +19,11 @@ import torch
 from torch.optim import Adam
 from torch.utils.data import DataLoader
 
-# 원 실험 기계와 이 저장소 클론 모두에서 찾는다. src import는 학습·추론
-# 함수 안으로 미룬다. eval_biology / eval_ablation은 MIMIR 없이도
-# frames_from_dir·apply_zero만 쓰므로, 여기서 src를 올리면 비교가 통째로 막힌다.
+# 저장소 루트의 baselines/MIMIR (scripts/fetch_baselines.sh) 에서 찾는다. src import는
+# 학습·추론 함수 안으로 미룬다. eval_biology 등은 MIMIR 없이도 frames_from_dir 만
+# 쓰므로, 여기서 src를 올리면 비교가 통째로 막힌다.
 _HERE = Path(__file__).resolve()
 MIMIR_CANDIDATES = (
-    Path("/home/dyan/nmf/baselines/MIMIR"),
     _HERE.parent.parent / "baselines" / "MIMIR",
     _HERE.parent / "third_party" / "MIMIR",
 )

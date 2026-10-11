@@ -255,8 +255,10 @@ def cell_zrmse(model, ds, device, rate=0.3, seed=0, self_weight=10.0):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data_dir", default="/home/dyan/nmf/mochi_code/processed_data/gate_brca")
-    ap.add_argument("--save_dir", default="/home/dyan/nmf/mochi_code/results/current/gate_nmf_tf_h")
+    here = Path(__file__).resolve().parent
+    ap.add_argument("--data_dir", default=str(here / "processed_data" / "gate_brca"))
+    # 최종 모형(c2)의 저장 자리. 보고에 쓴 플래그 전체는 scripts/train_stage5c.sh 에 있다.
+    ap.add_argument("--save_dir", default=str(here / "results" / "current" / "lr_stage5c" / "c2" / "brca_s0"))
     ap.add_argument("--gpu", type=int, default=0)
     ap.add_argument("--k", type=int, default=K_DEFAULT)
     ap.add_argument("--d_model", type=int, default=D_MODEL)

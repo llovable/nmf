@@ -26,7 +26,7 @@ from sklearn.decomposition import NMF
 from sklearn.exceptions import ConvergenceWarning
 from torch.utils.data import DataLoader, TensorDataset
 
-ROOT = Path("/home/dyan/nmf")
+ROOT = Path(__file__).resolve().parent.parent      # 저장소 루트. baselines/ 는 gitignore
 OMICSNMF_MODELS = ROOT / "baselines/OmicsNMF/codes/models.py"
 OMITRANS_NET = ROOT / "baselines/OmiTrans/models/networks.py"
 OMITRANS_LOSS = ROOT / "baselines/OmiTrans/models/losses.py"

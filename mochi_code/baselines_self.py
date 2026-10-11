@@ -6,7 +6,7 @@
 -----------
 현재 칸 결측 비교에서 MOCHI(ω=10), MIMIR, PIMMS-DAE는 타깃 오믹스의 남은
 관측 칸을 본다. 반면 Ridge / TOBMI / OmicsNMF / OmiTrans는 소스 오믹스만
-받는다 (eval_mcar_mnar.py의 pred_ridge, pred_tobmi, predict_z 경로).
+받는다 (eval_final_bench.py 의 Ridge·TOBMI·OmicsNMF·OmiTrans 경로).
 그래서 칸 결측 표의 이득 중 얼마가 '교차 오믹스 보완' 덕이고 얼마가
 '타깃 자기 정보 접근' 덕인지 구분되지 않는다.
 

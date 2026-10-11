@@ -437,6 +437,35 @@ if frames:
         "test patients with one block imputed. Harrell's C-index; observed = true data. MOCHI: mean ± SD over 3 seeds.",
         "Table 9. Survival prognostication from imputed data (C-index).")
 
+# ---------------------------------------------------------------- 검증 집합에서 잔차 확인 (c3 는 test 제거실험 뒤에 추가됐다)
+frames = []
+for c in COHS:
+    d = read(RES / f"final_val_{c}" / "eval_summary.tsv")
+    if d is not None:
+        d["cohort"] = COH_LABEL[c]
+        frames.append(d)
+if frames:
+    vb = pd.concat(frames, ignore_index=True)
+    vb = vb[vb.mechanism.isin(["mcar", "mnar"]) & np.isclose(vb.rate, 0.3)
+            & vb.method.isin(["MIMIR", "MOCHI", "MOCHI-resid"])].copy()
+    vb["z_sd"] = vb[["z_mask_sd", "z_model_sd"]].fillna(0).pow(2).sum(1).pow(0.5)
+    vb["cell"] = [fmt(m, s if n > 1 else None) for m, s, n in zip(vb.z_rmse, vb.z_sd, vb.n_model)]
+    t = vb.pivot_table(index=["cohort", "mechanism", "modality"], columns="method", values="cell", aggfunc="first")
+    num = vb.pivot_table(index=["cohort", "mechanism", "modality"], columns="method", values="z_rmse")
+    t = t.reindex([(COH_LABEL[c], mech, m) for c in COHS for mech in ["mcar", "mnar"] for m in MODS + ["avg"]])
+    num = num.reindex(t.index)
+    t["Δ residual (vs full)"] = (num["MOCHI-resid"] - num["MOCHI"]).map(lambda v: f"{v:+.3f}")
+    t["Δ vs MIMIR"] = (num["MOCHI-resid"] - num["MIMIR"]).map(lambda v: f"{v:+.3f}")
+    t = t.rename(columns=METHOD_LABEL).reset_index()
+    t["mechanism"] = t["mechanism"].str.upper()
+    t["modality"] = t["modality"].map(MOD_LABEL)
+    t = t.rename(columns={"cohort": "Cohort", "mechanism": "Mechanism", "modality": "Modality"})
+    add("T14_val_residual", t,
+        "Validation-split check of the low-rank residual, at 30% cell-wise missingness. The residual was added after "
+        "seeing the test ablation, so this split is the confirmation. Early stopping used validation MCAR cell error, "
+        "not MNAR. Δ residual = (MOCHI + NMF residual) − MOCHI (full); negative favours the residual.",
+        "Table S7. Validation check of the NMF residual (z-RMSE, 30% cell-wise).")
+
 # ---------------------------------------------------------------- MIMIR 누수 보고
 leak = pd.DataFrame([
     ["BRCA", "MIMIR (leaked split)", 0.729, 0.697, 0.720, 0.715, 0.638],
@@ -559,7 +588,42 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 xlsx = OUT / "MOCHI_results_tables.xlsx"
-readme = pd.DataFrame([[k, v] for k, v in notes.items()], columns=["Sheet", "Description"])
+# 시트 이름은 생성 순서 그대로 두고, 본문 표 번호만 README 에 적는다.
+# T1_block_numeric 은 본문 표가 아니라 표 1 의 숫자 사본이다.
+MANUSCRIPT = {
+    "Data_cohorts": "Table 0",
+    "T1_block_zRMSE": "Table 1",
+    "T1_block_numeric": "Table 1 (numeric)",
+    "T2_cell30_zRMSE": "Table 2",
+    "T3_cell_rate_curve": "Table 3",
+    "T6_cell_ladder": "Table 4",
+    "T7_nmf_ablation_block": "Table 5",
+    "T9_nsweep": "Table 6",
+    "T10_biology_amplitude": "Table 7",
+    "T12_downstream_AUROC": "Table 8",
+    "T13_survival_Cindex": "Table 9",
+    "T4_block_raw_metrics": "Table S1",
+    "T5_fusion_contribution": "Table S2",
+    "T7b_nmf_ablation_cell30": "Table S3",
+    "T8_nmf_ablation_biology": "Table S4",
+    "T11_biology_full": "Table S5",
+    "S_MIMIR_leak": "Table S6",
+    "T14_val_residual": "Table S7",
+}
+missing = sorted(set(notes) - set(MANUSCRIPT))
+extra = sorted(set(MANUSCRIPT) - set(notes))
+if missing or extra:
+    raise SystemExit(f"README 매핑 불일치: 시트에만 {missing}, 매핑에만 {extra}")
+
+def _manuscript_order(label):
+    body = label.removeprefix("Table ")
+    return (body.startswith("S"), int("".join(ch for ch in body if ch.isdigit())), "(" in body)
+
+order = sorted(notes, key=lambda k: _manuscript_order(MANUSCRIPT[k]))
+readme = pd.DataFrame(
+    [[MANUSCRIPT[k], k, notes[k]] for k in order],
+    columns=["Manuscript table", "Sheet", "Description"],
+)
 with pd.ExcelWriter(xlsx, engine="openpyxl") as xw:
     readme.to_excel(xw, sheet_name="README", index=False)
     for name, df in sheets.items():

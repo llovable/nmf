@@ -25,10 +25,9 @@ from sklearn.cluster import KMeans
 from sklearn.linear_model import RidgeCV
 from sklearn.metrics import adjusted_rand_score, silhouette_score
 
-from compare_gate import RIDGE_ALPHAS
 from eval_biology import col_corr, load_gmt, pathway_scores, welch_t
-from eval_mcar_mnar import MODS, apply_zero
-from eval_v5_noise import _get, _obs
+from eval_common import (CLINICAL_DIR, DATA_DIR, MODS, RESULTS_DIR, RIDGE_ALPHAS, _get, _obs,
+                         apply_zero)
 from missingness import block_mask
 from models_nmf_tf import load_nmf_tf, predict_nmf_tf
 from train_gate import TripleSplitDataset
@@ -132,19 +131,19 @@ def load_group(clinical, samples, col, mapping):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data_dir", default="/home/dyan/nmf/mochi_code/processed_data/gate_brca")
-    clin = "/home/dyan/nmf/mochi_code/processed_data/clinical"
-    ap.add_argument("--probemap", default=f"{clin}/gencode.probeMap")
-    ap.add_argument("--gmt", default=f"{clin}/hallmark.gmt")
-    ap.add_argument("--clinical", default=f"{clin}/BRCA_clinicalMatrix")
+    ap.add_argument("--data_dir", default=str(DATA_DIR / "gate_brca"))
+    ap.add_argument("--probemap", default=str(CLINICAL_DIR / "gencode.probeMap"))
+    ap.add_argument("--gmt", default=str(CLINICAL_DIR / "hallmark.gmt"))
+    ap.add_argument("--clinical", default=str(CLINICAL_DIR / "BRCA_clinicalMatrix"))
     ap.add_argument("--label_col", default="ER_Status_nature2012")
     ap.add_argument("--subtype_col", default="PAM50Call_RNAseq")
-    ap.add_argument("--mimir_dir", default="/home/dyan/nmf/mochi_code/results/current/mimir")
-    ap.add_argument("--out_dir", default="/home/dyan/nmf/mochi_code/results/current/bio_amplitude")
+    ap.add_argument("--mimir_dir", default=str(RESULTS_DIR / "mimir_fixed" / "brca"))
+    ap.add_argument("--out_dir", default=str(RESULTS_DIR / "final_amp_brca"))
     ap.add_argument("--gpu", type=int, default=-1, help="-1이면 CPU")
+    # 기본값은 최종 모형(c2, 시드 0). 표 7 은 scripts/eval_clinical.sh, 표 S4 는
+    # scripts/train_ablate_p0.sh 가 7-arm 체크포인트를 하나씩 넘겨 만들었다.
     ap.add_argument("--runs", nargs="+", default=[
-        "MOCHI=/home/dyan/nmf/mochi_code/results/current/lr_brca_hybrid/nmf_tf_best.ckpt",
-        "MOCHI-knockout=/home/dyan/nmf/mochi_code/results/current/lr_brca_hybrid/nmf_tf_best.ckpt=gamma0",
+        f"MOCHI={RESULTS_DIR / 'lr_stage5c' / 'c2' / 'brca_s0' / 'nmf_tf_best.ckpt'}",
     ])
     args = ap.parse_args()
 

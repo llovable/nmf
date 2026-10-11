@@ -24,15 +24,12 @@
 set -euo pipefail
 CODE="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$CODE"
-VENV="${MOCHI_VENV:-/home/dyan/nmf/.nmf/bin/activate}"
+VENV="${MOCHI_VENV:-$CODE/../.nmf/bin/activate}"
 if [[ -f "$VENV" ]]; then
   # shellcheck disable=SC1091
   source "$VENV"
-elif [[ "${DRY:-}" != "1" ]]; then
-  echo "가상환경이 없습니다: $VENV" >&2
-  exit 1
 fi
-export OMP_NUM_THREADS=8
+export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
 
 # CUDA 확인. 다른 학습 스크립트에는 있는데 여기만 빠져 있었다. torch 가 CPU
 # 휠로 깔리면 학습이 조용히 CPU 로 떨어져 몇 분짜리가 몇 시간이 된다.
@@ -117,8 +114,8 @@ eval_one() {
     echo "$(date) === skip eval $cond $cohort seed=$sd ==="
     return 0
   fi
-  local mimir=results/current/mimir
-  [ "$cohort" = brca ] || mimir=results/current/mimir_$cohort
+  # 누수 수정 MIMIR (train_mimir.py). 표 S4 는 이 경로로 다시 평가한 것이다.
+  local mimir=results/current/mimir_fixed/$cohort
   local clin_args=(--clinical "")
   [ "$cohort" = brca ] && clin_args=()
   echo "$(date) === eval $cond $cohort seed=$sd GPU=$gpu ==="

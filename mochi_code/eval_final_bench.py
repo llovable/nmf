@@ -32,16 +32,14 @@ import pandas as pd
 import torch
 
 from baselines_self import knn_impute, softimpute_concat, softimpute_per_omics
-from compare_gate import PAIRS_1TO1, PAIRS_2TO1
+from eval_common import MODS, PAIRS_1TO1, PAIRS_2TO1, _get, _obs, _stats, masked_metrics
 from eval_survival import fit_ridges, load_legacy_optional, tobmi_predict
-from eval_v5_noise import _get, _obs, _stats, masked_metrics
 from mimir_wrap import frames_from_dir, load_mimir, predict_block, predict_values
 from missingness import block_mask, mcar_mask, mnar_mask
 from models_nmf_tf import load_nmf_tf, predict_nmf_tf
 from pimms_wrap import PimmsDAE
 from train_gate import TripleSplitDataset
 
-MODS = ("protein", "rna", "methyl")
 SRC_1TO1 = dict(PAIRS_1TO1)
 SRC_2TO1 = dict(PAIRS_2TO1)
 

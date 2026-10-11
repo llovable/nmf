@@ -17,7 +17,7 @@ SEEDS="${SEEDS:-0 1 2}"
 NS="${NS:-100 200 300 0}"      # 0 = 전체
 cd "$ROOT"
 # 작업 4는 이 스크립트만 실행한다. 호출 전에 가상환경을 켜지 않아도 되게 한다.
-VENV="${MOCHI_VENV:-/home/dyan/nmf/.nmf/bin/activate}"
+VENV="${MOCHI_VENV:-$ROOT/../.nmf/bin/activate}"
 if [[ -f "$VENV" ]]; then
   # shellcheck disable=SC1091
   source "$VENV"

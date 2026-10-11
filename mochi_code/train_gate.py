@@ -249,8 +249,9 @@ class WGAN_GP_Trainer_Tri:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data_dir", default="/home/dyan/nmf/mochi_code/processed_data/gate_brca")
-    ap.add_argument("--save_dir", default="/home/dyan/nmf/mochi_code/results/experiments/gate_tri_v5")
+    here = Path(__file__).resolve().parent
+    ap.add_argument("--data_dir", default=str(here / "processed_data" / "gate_brca"))
+    ap.add_argument("--save_dir", default=str(here / "results" / "experiments" / "gate_tri_v5"))
     ap.add_argument("--epochs", type=int, default=120)
     ap.add_argument("--warmup", type=int, default=0)
     ap.add_argument("--batch_size", type=int, default=32)
