@@ -239,8 +239,11 @@ class NMFTransformerMOCHI(nn.Module):
                  w_head_act: str = "relu", w_from_others=False,
                  freeze_protein_gamma=False, add_residual=True, mlp_ae=False,
                  split_latent=False, block_attn=True, cell_attn=True,
-                 content_tokens=False, detach_w_head=False):
+                 content_tokens=False, detach_w_head=False, recon_via_shared=False):
         super().__init__()
+        # recon_via_shared : 자기 재구성도 enc → proj_h → to_h → dec 로 공유 좌표를 지나게 한다.
+        #                    MIMIR 의 hidden→shared→hidden 경로와 같다. 기본 off 라 기존 결과는 그대로다.
+        self.recon_via_shared = bool(recon_via_shared)
         if w_head_act not in W_HEAD_ACTS:
             raise ValueError(f"w_head_act는 {W_HEAD_ACTS} 중 하나여야 합니다: {w_head_act}")
         self.mods = tuple(MODS)
@@ -444,7 +447,10 @@ class NMFTransformerMOCHI(nn.Module):
         out = {}
         for m, x in xs.items():
             W = self.tokenizers[m].encode(x) if self.use_lowrank else None
-            out[m] = self.decode_target(m, self.encoders[m](x), W)
+            h = self.encoders[m](x)
+            if self.recon_via_shared:
+                h = self.to_h[m](self.fuse.proj_h[m](h))
+            out[m] = self.decode_target(m, h, W)
         return out
 
     def _fuse_inputs(self, xs: Dict[str, torch.Tensor], present: Dict[str, torch.Tensor],
@@ -615,6 +621,7 @@ def load_nmf_tf(path, device):
         cell_attn=ck.get("cell_attn", True),
         content_tokens=ck.get("content_tokens", False),
         detach_w_head=ck.get("detach_w_head", False),
+        recon_via_shared=ck.get("recon_via_shared", False),
     ).to(device)
     missing, unexpected = model.load_state_dict(sd, strict=False)
     if unexpected:

@@ -333,6 +333,9 @@ def main():
     ap.add_argument("--detach_w_head", action="store_true",
                     help="계수 읽기 머리의 기울기를 끊는다. 해석 출력이 재구성을 "
                          "바꿀 수 없음이 구조로 보장된다")
+    ap.add_argument("--recon_via_shared", action="store_true",
+                    help="자기 재구성도 enc→proj_h→to_h→dec 로 공유 좌표를 지나게 한다 "
+                         "(MIMIR 의 hidden→shared→hidden 경로). 기본 off")
     ap.add_argument("--ae_ckpt", default="",
                     help="phase1 AE 가중치(.pt). 있으면 70 epoch 사전학습을 건너뛴다. "
                          "λ_W 스윕처럼 본체만 다른 학습에 쓴다")
@@ -407,6 +410,7 @@ def main():
         cell_attn=not args.cell_mean,
         content_tokens=args.content_tokens,
         detach_w_head=args.detach_w_head,
+        recon_via_shared=args.recon_via_shared,
     ).to(device)
     for m in MODS:
         model.encoders[m].load_state_dict(encs[m].state_dict() if hasattr(encs[m], "state_dict") else encs[m])
@@ -451,7 +455,7 @@ def main():
           f"lambda_w={args.lambda_w} lambda_nmf={args.lambda_nmf}  gan_to_mse={args.gan_to_mse}")
     print(f"5안: split_latent={args.split_latent} block={'mean' if args.block_mean else 'attn'} "
           f"cell={'mean' if args.cell_mean else 'attn'} content_tokens={args.content_tokens} "
-          f"detach_w_head={args.detach_w_head}")
+          f"detach_w_head={args.detach_w_head} recon_via_shared={args.recon_via_shared}")
     print(f"loss λ: loo={args.lambda_loo} con={args.lambda_con} nmf={args.lambda_nmf} "
           f"w={args.lambda_w} cell={args.lambda_cell}  "
           f"mask_p={args.mask_p} drop_p={args.drop_p} alpha={args.alpha}  "
@@ -489,6 +493,7 @@ def main():
                 "cell_attn": not args.cell_mean,
                 "content_tokens": args.content_tokens,
                 "detach_w_head": args.detach_w_head,
+                "recon_via_shared": args.recon_via_shared,
                 "mlp_ae": args.mlp_ae,
                 "gamma_nonneg": args.gamma_nonneg,
                 "gamma_init": args.gamma_init,

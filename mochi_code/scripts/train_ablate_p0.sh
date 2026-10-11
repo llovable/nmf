@@ -11,7 +11,7 @@
 # GAN=0인 이 표와 같은 축에 놓을 수 없다:
 #   resid      : λ_w=2.0 λ_nmf=0.1  토큰 on   — ctl_base 와 짝. λ_nmf 맞춘 잔차 효과
 #   resid_nmf0 : λ_w=2.0 λ_nmf=0    토큰 on   — nmf0 와 짝. λ_nmf 없는 잔차 효과
-# 옛 results/current/lr_auxw/ 는 gan_to_mse 기본 0.1 런이라 은퇴.
+# 옛 results/failed/lr_auxw/ 는 gan_to_mse 기본 0.1 런이라 은퇴.
 #
 # GPU 를 비우면 0번과 1번을 짝지어 쓴다 (9월 스크립트와 같음).
 # GPU=0 처럼 지정하면 그 장치에서만 한 조건씩 돈다.

@@ -45,14 +45,19 @@ def load_labels(path, samples):
     d = d[~d.index.duplicated()]
     m = d.reindex([str(s)[:15] for s in samples])
 
-    pam = m["PAM50Call_RNAseq"]
+    def col(name):
+        # BRCA 전용 열(PAM50, ER, HER2)은 다른 암종의 임상 행렬에 없다. 없으면
+        # 그 과제만 NaN 으로 두어 건너뛰게 한다 (Stage 는 어느 암종에나 있다).
+        return m[name] if name in m.columns else pd.Series(np.nan, index=m.index, dtype=object)
+
+    pam = col("PAM50Call_RNAseq")
     basal = pd.Series(np.nan, index=m.index)
     basal[pam.notna()] = (pam[pam.notna()] == "Basal").astype(float)
     lumab = pd.Series(np.nan, index=m.index)
     lumab[pam == "LumB"] = 1.0
     lumab[pam == "LumA"] = 0.0
 
-    stage = m["pathologic_stage"].astype(str)
+    stage = col("pathologic_stage").astype(str)
     late = stage.str.startswith(("Stage III", "Stage IV"))
     known = stage.str.startswith("Stage ")
     st = pd.Series(np.nan, index=m.index)
@@ -60,8 +65,8 @@ def load_labels(path, samples):
     st[late] = 1.0
 
     return {
-        "ER": m["ER_Status_nature2012"].map({"Positive": 1.0, "Negative": 0.0}).to_numpy(float),
-        "HER2": m["lab_proc_her2_neu_immunohistochemistry_receptor_status"]
+        "ER": col("ER_Status_nature2012").map({"Positive": 1.0, "Negative": 0.0}).to_numpy(float),
+        "HER2": col("lab_proc_her2_neu_immunohistochemistry_receptor_status")
                  .map({"Positive": 1.0, "Negative": 0.0}).to_numpy(float),
         "Basal": basal.to_numpy(float),
         "LumAB": lumab.to_numpy(float),
@@ -117,8 +122,16 @@ def main():
     val = TripleSplitDataset(args.data_dir, "val", stats=train.stats)
     test = TripleSplitDataset(args.data_dir, "test", stats=train.stats)
 
-    split = pd.read_csv(Path(args.data_dir) / "sample_split.tsv", sep="\t")
-    ids = {s: split.loc[split["split"] == s, "sample"].tolist() for s in ("train", "val", "test")}
+    def ids_for(split_name):
+        # 표본 순서는 세 오믹스 tsv 열의 교집합이다. TripleSplitDataset 과 같은 규칙이라
+        # sample_split.tsv 가 없는 암종에서도 레이블이 행에 맞는다.
+        rna = pd.read_csv(Path(args.data_dir) / f"rna.{split_name}.tsv", sep="\t", index_col=0, nrows=1)
+        prot = pd.read_csv(Path(args.data_dir) / f"protein.{split_name}.tsv", sep="\t", index_col=0, nrows=1)
+        meth = pd.read_csv(Path(args.data_dir) / f"methy.{split_name}.tsv", sep="\t", index_col=0, nrows=1)
+        return list(rna.columns.intersection(prot.columns).intersection(meth.columns))
+
+    ids = {s: ids_for(s) for s in ("train", "val", "test")}
+    assert len(ids["train"]) == len(train) and len(ids["test"]) == len(test), "표본 순서 불일치"
     y_tr = load_labels(args.clinical, ids["train"])
     y_va = load_labels(args.clinical, ids["val"])
     y_te = load_labels(args.clinical, ids["test"])

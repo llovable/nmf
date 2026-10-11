@@ -173,9 +173,18 @@ def train_mimir(data_dir, save_dir, device, phase1_epochs=70, phase2_epochs=120)
     all_df = {m: pd.concat([tr[m], va[m], te[m]], axis=0) for m in MODS}
     common = list(all_df["rna"].index)
     n_tr, n_va, n_te = len(tr["rna"]), len(va["rna"]), len(te["rna"])
-    train_idx = list(range(0, n_tr))
-    val_idx = list(range(n_tr, n_tr + n_va))
     ds = MultiOmicDataset({m: all_df[m].loc[common] for m in MODS})
+    # MultiOmicDataset 은 표본 ID 를 **정렬**해 저장한다(common_samples = sorted(...)).
+    # 예전 코드는 range(0, n_tr) 을 train 으로 넘겨, 정렬된 앞 441명(= train·val·test 가
+    # 섞인 집합)으로 phase2 를 학습했다. BRCA 에서 test 96명 중 61명이 학습에 들어갔다.
+    # ID 로 위치를 찾아 넘겨야 분할이 지켜진다. (2026-10-11 수정)
+    pos = {s: i for i, s in enumerate(ds.common_samples)}
+    train_idx = [pos[s] for s in tr["rna"].index]
+    val_idx = [pos[s] for s in va["rna"].index]
+    test_ids = set(te["rna"].index)
+    assert not (set(tr["rna"].index) & test_ids) and not (set(va["rna"].index) & test_ids)
+    assert len(set(train_idx) & set(val_idx)) == 0 and len(train_idx) == n_tr and len(val_idx) == n_va
+    print(f"MIMIR phase2 split: train={len(train_idx)} val={len(val_idx)} (test {n_te} 미사용)")
     train_loader = get_dataloader(ds, batch_size=64, shuffle=True, split_idx=train_idx)
     val_loader = get_dataloader(ds, batch_size=64, shuffle=False, split_idx=val_idx)
 

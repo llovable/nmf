@@ -105,6 +105,24 @@ def main():
             i += 1
             continue
 
+        # 그림 ![caption](path)
+        m = re.match(r"^!\[(.*?)\]\((.*?)\)$", stripped)
+        if m:
+            cap, path = m.group(1), m.group(2)
+            img = Path(path) if Path(path).is_absolute() else Path(src).resolve().parent / path
+            if img.exists():
+                from docx.shared import Inches
+                doc.add_picture(str(img), width=Inches(6.2))
+                doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if cap:
+                p = doc.add_paragraph()
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                add_runs_with_bold(p, cap)
+                for rr in p.runs:
+                    rr.font.size = Pt(9)
+            i += 1
+            continue
+
         # 표 (마크다운 파이프 테이블)
         if stripped.startswith("|") and "|" in stripped[1:]:
             table_lines = []

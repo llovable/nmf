@@ -145,6 +145,16 @@ def impute_target(method, tgt, tabs, ctx):
     if method == "mean":
         out[tgt] = np.zeros_like(out[tgt])
         return out
+    if method == "MIMIR":
+        # 공식 MIMIR. 타깃을 뺀 두 오믹스의 공유 임베딩 평균을 타깃 디코더로 되돌린다.
+        from mimir_wrap import predict_block
+        n = tabs[tgt].shape[0]
+        index = pd.Index([f"s{i}" for i in range(n)])
+        present = {m: pd.DataFrame(tabs[m], index=index, columns=ctx["mimir_columns"][m])
+                   for m in MODS if m != tgt}
+        out[tgt] = predict_block(ctx["mimir"], ctx["mimir_mv"], present, tgt,
+                                 ctx["mimir_columns"][tgt], index, ctx["device"])
+        return out
     if method == "TOBMI-1to1":
         src = SRC_1TO1[tgt]
         out[tgt] = tobmi_predict(ctx["train"][src], ctx["train"][tgt], tabs[src])
@@ -237,6 +247,8 @@ def main():
                     default="/home/dyan/nmf/mochi_code/results/current/official",
                     help="공식 OmicsNMF·OmiTrans 폴더. 없는 가족은 건너뛴다")
     ap.add_argument("--out_dir", default="/home/dyan/nmf/mochi_code/results/current/gate_v5_survival")
+    ap.add_argument("--mimir_dir", default="",
+                    help="공식 MIMIR 체크포인트 폴더(shared_best.pt). 없으면 건너뛴다")
     ap.add_argument("--gpu", type=int, default=0)
     args = ap.parse_args()
 
@@ -293,7 +305,17 @@ def main():
     else:
         print(f"  [건너뜀] MOCHI-v5-1to1: {args.v5_1to1 or '(경로 없음)'} 없음")
     onmf, ot = load_legacy_optional(args.official_dir, dim_r, dim_p, dim_m, device)
-    if not runs and mochi1 is None and mochi2 is None and onmf is None and ot is None:
+    mimir = mimir_mv = mimir_columns = None
+    if args.mimir_dir and (Path(args.mimir_dir) / "shared_best.pt").is_file():
+        from mimir_wrap import frames_from_dir, load_mimir
+        mimir, mimir_mv = load_mimir(args.mimir_dir, device)
+        tr_frames = frames_from_dir(args.data_dir, "train")[0]
+        mimir_columns = {m: tr_frames[m].columns for m in MODS}
+        print(f"  불러옴 MIMIR {args.mimir_dir}")
+    elif args.mimir_dir:
+        print(f"  [건너뜀] MIMIR: {args.mimir_dir} 에 shared_best.pt 없음")
+    if not runs and mochi1 is None and mochi2 is None and onmf is None and ot is None \
+            and mimir is None:
         print("  (모델 없음 — mean/TOBMI/Ridge 만 비교합니다)")
 
     mats = {
@@ -311,6 +333,9 @@ def main():
         "ot": ot,
         "runs": runs,
         "device": device,
+        "mimir": mimir,
+        "mimir_mv": mimir_mv,
+        "mimir_columns": mimir_columns,
     }
     Xtr_obs = concat_omics(mats["train"]["rna"], mats["train"]["protein"], mats["train"]["methyl"])
 
@@ -337,6 +362,9 @@ def main():
     if ot is not None:
         methods.append("OmiTrans-official")
         setting["OmiTrans-official"] = "1to1"
+    if mimir is not None:
+        methods.append("MIMIR")
+        setting["MIMIR"] = "2to1"
     for name in runs:
         methods.append(name)
         setting[name] = "2to1"          # 남은 두 오믹스를 모두 본다
