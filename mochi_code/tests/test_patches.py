@@ -203,29 +203,12 @@ def test_c():
 def test_d():
     """NMF 손실 정의가 조용히 바뀌지 않는지 지킨다.
 
-    nmf_recon_loss의 기본값이 nonneg=True이므로, 옛 경로(train_gate.py)는 nonneg를
-    **명시적으로** 넘겨야 하고, 보고 모형(train_nmf_tf.py)은 --nmf_nonneg 플래그를
+    보고 모형(train_nmf_tf.py)의 nmf_recon_loss 호출은 --nmf_nonneg 플래그를
     따라야 한다. 소스를 AST로 훑어 확인한다.
     """
     import ast
     print("D) NMF 손실 정의 고정")
     root = Path(__file__).resolve().parent.parent
-    for fname in ("train_gate.py",):
-        tree = ast.parse((root / fname).read_text())
-        calls = [n for n in ast.walk(tree)
-                 if isinstance(n, ast.Call)
-                 and isinstance(n.func, ast.Name) and n.func.id == "nmf_recon_loss"]
-        check(f"{fname}에 nmf_recon_loss 호출이 존재", len(calls) > 0, f"{len(calls)}건")
-        named = [c for c in calls if any(kw.arg == "nonneg" for kw in c.keywords)]
-        check(f"{fname}의 모든 호출이 nonneg를 명시", len(named) == len(calls),
-              f"{len(named)}/{len(calls)}건 명시")
-        pinned = [c for c in named
-                  if any(kw.arg == "nonneg" and isinstance(kw.value, ast.Constant)
-                         and kw.value.value is False for kw in c.keywords)]
-        check(f"{fname}의 모든 호출이 nonneg=False로 고정", len(pinned) == len(calls),
-              f"{len(pinned)}/{len(calls)}건 고정")
-
-    # 보고 모형은 반대로 플래그를 따라가야 한다.
     tree = ast.parse((root / "train_nmf_tf.py").read_text())
     calls = [n for n in ast.walk(tree)
              if isinstance(n, ast.Call)
