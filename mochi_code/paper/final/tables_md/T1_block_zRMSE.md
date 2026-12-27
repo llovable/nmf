@@ -1,6 +1,6 @@
 **Table 1. Block-missing translation error (z-RMSE, test).**
 
-| Cohort | Missing block | Mean | softImpute-concat | Ridge 1→1 | Ridge 2→1 | TOBMI | PIMMS-DAE | OmicsNMF | OmiTrans | MIMIR | MOCHI block-only anchor | MOCHI w/o NMF prior | MOCHI w/o cell attention | MOCHI w/o content tokens | MOCHI (full) | MOCHI + NMF residual |
+| Cohort | Missing block | Mean | softImpute-concat | Ridge 1→1 | Ridge 2→1 | TOBMI | PIMMS-DAE | OmicsNMF | OmiTrans | MIMIR | MOCHI block-only anchor | MOCHI w/o NMF prior | MOCHI w/o cell attention | MOCHI w/o content tokens | MOCHI w/o NMF residual | MOCHI (full) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | BRCA | Protein (RPPA) | 0.964 | 1.858 | 0.870 | 0.886 | 0.952 | 0.921 | 0.981 | 0.913 | 0.911 | 0.925 ± 0.002 | 0.922 ± 0.007 | 0.906 ± 0.002 | 0.907 ± 0.009 | 0.903 ± 0.009 | 0.907 ± 0.006 |
 | BRCA | RNA | 1.007 | 1.063 | 0.838 | 0.772 | 0.909 | 0.890 | 0.892 | 0.876 | 0.781 | 0.811 ± 0.002 | 0.812 ± 0.004 | 0.796 ± 0.004 | 0.794 ± 0.006 | 0.797 ± 0.013 | 0.798 ± 0.003 |

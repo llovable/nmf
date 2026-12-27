@@ -1,6 +1,6 @@
 **Table 8. Downstream clinical classification from imputed blocks (AUROC).**
 
-| Cohort | Task | Imputed block | n eval | n positive | Oracle (true block) | Mean | Ridge 2→1 | MIMIR | MOCHI w/o NMF prior | MOCHI w/o content tokens | MOCHI (full) | MOCHI + NMF residual |
+| Cohort | Task | Imputed block | n eval | n positive | Oracle (true block) | Mean | Ridge 2→1 | MIMIR | MOCHI w/o NMF prior | MOCHI w/o content tokens | MOCHI w/o NMF residual | MOCHI (full) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | BRCA | Basal | methyl | 144 | 24 | 1.000 [1.00, 1.00] | 0.500 [0.50, 0.50] | 1.000 [1.00, 1.00] | 1.000 [1.00, 1.00] | 1.000 ± 0.000 | 1.000 ± 0.000 | 1.000 ± 0.000 | 1.000 ± 0.000 |
 | BRCA | Basal | protein | 144 | 24 | 0.995 [0.98, 1.00] | 0.500 [0.50, 0.50] | 1.000 [1.00, 1.00] | 0.999 [1.00, 1.00] | 1.000 ± 0.000 | 1.000 ± 0.000 | 1.000 ± 0.000 | 1.000 ± 0.000 |

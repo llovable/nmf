@@ -1,6 +1,6 @@
 **Table 9. Survival prognostication from imputed data (C-index).**
 
-| Cohort | Eval set | Missing block | n | events | Observed (true data) | Mean | TOBMI 1→1 | TOBMI | Ridge 1→1 | Ridge 2→1 | OmicsNMF | OmiTrans | MIMIR | MOCHI w/o NMF prior | MOCHI w/o content tokens | MOCHI (full) | MOCHI + NMF residual |
+| Cohort | Eval set | Missing block | n | events | Observed (true data) | Mean | TOBMI 1→1 | TOBMI | Ridge 1→1 | Ridge 2→1 | OmicsNMF | OmiTrans | MIMIR | MOCHI w/o NMF prior | MOCHI w/o content tokens | MOCHI w/o NMF residual | MOCHI (full) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | BRCA | heldout | complete | 185 | 25 | 0.677 |  |  |  |  |  |  |  |  |  |  |  |  |
 | BRCA | heldout | missing-methyl | 185 | 25 |  | 0.677 | 0.665 | 0.670 | 0.678 | 0.675 | 0.677 | 0.678 | 0.689 | 0.672 ± 0.004 | 0.680 ± 0.013 | 0.679 ± 0.015 | 0.677 ± 0.008 |

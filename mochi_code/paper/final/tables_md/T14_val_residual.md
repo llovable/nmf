@@ -1,6 +1,6 @@
 **Table S7. Validation check of the NMF residual (z-RMSE, 30% cell-wise).**
 
-| Cohort | Mechanism | Modality | MIMIR | MOCHI (full) | MOCHI + NMF residual | Δ residual (vs full) | Δ vs MIMIR |
+| Cohort | Mechanism | Modality | MIMIR | MOCHI w/o NMF residual | MOCHI (full) | Δ residual (full − w/o residual) | Δ vs MIMIR |
 |---|---|---|---|---|---|---|---|
 | BRCA | MCAR | Protein (RPPA) | 0.711 | 0.686 ± 0.011 | 0.685 ± 0.011 | -0.000 | -0.025 |
 | BRCA | MCAR | RNA | 0.701 | 0.691 ± 0.003 | 0.691 ± 0.003 | -0.000 | -0.010 |

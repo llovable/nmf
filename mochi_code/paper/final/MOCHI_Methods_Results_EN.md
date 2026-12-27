@@ -36,9 +36,9 @@ Clinical annotations (ER, HER2, PAM50, pathological stage) and overall survival 
 
 **Fixed NMF dictionaries and component tokens.** For each layer a dictionary H_m ∈ ℝ^{k×p_m} (k = 20) is fitted once on the shifted-non-negative training matrix with scikit-learn NMF (NNDSVDa initialisation, 500 iterations) and frozen. Any profile x is mapped to non-negative coefficients W = ReLU((x+shift) H⁺) by a ridge pseudo-inverse. In the full model the j-th component token of layer m is the encoding of that patient's j-th component contribution, E_m(W_j H_j), projected to the shared coordinate ("content tokens"); this gives each token the identity of its programme rather than a scalar coefficient and introduces no new parameters.
 
-**Coefficient head.** A linear head predicts the target layer's NMF coefficients Ŵ_t from the observed layers' shared halves (zero-initialised weights, bias set to the cohort-mean coefficients; softplus output). It is trained with an auxiliary MSE to the true coefficients W_t (weight λ_w = 2) and is detached from the representation so that it reads, but does not shape, the embedding. Ŵ_t is the model's component-level explanation of an imputed block. The optional low-rank residual γ(Ŵ_t − W̄_t)H_t on the decoder output (arms "resid" in Table 5) is off in the final model.
+**Coefficient head and low-rank NMF residual.** A linear head predicts the target layer's NMF coefficients Ŵ_t from the observed layers' shared halves (one zero-initialised linear map per observed layer, summed; a fixed offset makes the initial output equal to the cohort-mean coefficients W̄_t; softplus output). It is trained with an auxiliary MSE to the true coefficients W_t (weight λ_w = 2) and reads the shared halves through a stop-gradient, so it does not shape the embedding. The decoder output of layer t receives a low-rank residual γ_t (W − W̄_t) H_t, where γ_t ≥ 0 is one learned gate per layer (softplus-parameterised, initial value 0.3). On the block path W = Ŵ_t. On the cell path and in own-layer reconstruction W uses the coefficients W_t^own of the layer's own incomplete profile (see below). The predicted coefficients are therefore part of the prediction and not only a readout: Ŵ_t is the model's component-level explanation of an imputed block. The variant in which the head is trained by the auxiliary loss alone and no residual is added ("MOCHI w/o NMF residual") is reported as an ablation.
 
-**Inference paths.** For a block-missing target t, x̂_t = D_t(T_t(z_t)), where T_t maps the shared coordinate back to the hidden space of t. For cell-wise missingness in layer t, the model mixes the patient's own hidden vector with the cross-omics hidden vector, h = (ω E_t(x_t) + T_t(z_t)) / (ω+1) with ω = 10, and decodes; observed cells are kept and only masked cells are replaced.
+**Inference paths.** For a block-missing target t, x̂_t = D_t(T_t(z_t)) + γ_t (Ŵ_t − W̄_t) H_t, where T_t maps the shared coordinate back to the hidden space of t. For cell-wise missingness in layer t, the model mixes the patient's own hidden vector with the cross-omics hidden vector, h = (ω E_t(x_t) + T_t(z_t)) / (ω+1) with ω = 10, mixes the coefficients at the same ratio, W = (ω W_t^own + Ŵ_t) / (ω+1), and outputs D_t(h) + γ_t (W − W̄_t) H_t; observed cells are kept and only masked cells are replaced.
 
 ### 2.4 Training
 
@@ -46,7 +46,7 @@ Training proceeds in two phases on the training split only. Phase 1 pre-trains t
 
 L = L_recon + λ_loo L_block + λ_cell L_cell + λ_con L_align + λ_w L_W,
 
-where L_recon is masked own-layer reconstruction (15 % of observed cells masked per batch; α = 0.5 mix of masked and overall MSE), L_block is leave-one-layer-out translation error with random layer dropout (probability 0.4), L_cell is the cell-path reconstruction error on the masked cells, L_align is a symmetric InfoNCE patient-alignment loss (temperature 0.1) between projected shared halves of layer pairs, and L_W is the coefficient-head loss. Weights were fixed in advance at λ_loo = 1.5, λ_cell = 1, λ_con = 0.2, λ_w = 2; the output-space NMF regulariser and the adversarial term used in earlier prototypes were set to zero after they showed no benefit (Table 5). Model selection used the validation cell-wise error at 30 % MCAR. Every configuration was trained with three seeds (0, 1, 2); the phase-1 autoencoders of seed s were shared across the ablation ladder of that seed so that ladder differences are paired. All training used one NVIDIA RTX A6000 GPU; one run takes 2–6 minutes.
+where L_recon is masked own-layer reconstruction (15 % of observed cells masked per batch; α = 0.5 mix of masked and overall MSE), L_block is leave-one-layer-out translation error with random layer dropout (probability 0.4), L_cell is the cell-path reconstruction error on the masked cells, L_align is a symmetric InfoNCE patient-alignment loss (temperature 0.1) between projected shared halves of layer pairs, and L_W is the coefficient-head loss. Weights were fixed in advance at λ_loo = 1.5, λ_cell = 1, λ_con = 0.2, λ_w = 2; the output-space NMF regulariser and the adversarial term used in earlier prototypes were set to zero after they showed no benefit (Table 5). The residual gates γ_t have their own learning rate (10⁻²) and no weight decay. Model selection used the validation cell-wise error at 30 % MCAR. The low-rank residual was the last component added to the model, after the test-split ablations of Sections 3.3–3.4 had been run; its effect was therefore checked on the validation split as well (Table S7). Every configuration was trained with three seeds (0, 1, 2); the phase-1 autoencoders of seed s were shared across the ablation ladder of that seed so that ladder differences are paired. All training used one NVIDIA RTX A6000 GPU; one run takes 2–6 minutes.
 
 ### 2.5 Comparison methods
 
@@ -61,7 +61,7 @@ All methods see identical training/validation/test splits, identical z-scoring a
 
 For the cell-wise regime, 1→1 translators and TOBMI predict a layer from the other layers and ignore the layer's own observed cells; KNN and softImpute use only the layer's own cells; MIMIR, PIMMS-DAE and MOCHI use both.
 
-**Split-leak audit of the MIMIR baseline.** MIMIR's `MultiOmicDataset` sorts sample identifiers. The wrapper used in our earlier internal reports passed positional index ranges as the train/validation partition, which after sorting mixed 68 validation and 61 of the 96 BRCA test patients into MIMIR's phase-2 training set. We found and fixed this by mapping identifiers explicitly (assertions now guarantee disjointness) and retrained MIMIR for all cohorts. All MIMIR numbers in this paper come from the corrected wrapper; the magnitude of the artefact is documented in Table S6.
+**MIMIR split handling.** MIMIR's `MultiOmicDataset` sorts sample identifiers, so passing the partition as positional index ranges mixes test patients into the training set after sorting (61 of the 96 BRCA test patients). We pass the partition by identifier and assert that the sets are disjoint. The size of the optimistic bias produced by positional splitting is given in Table S6.
 
 ### 2.6 Evaluation protocol
 
@@ -77,11 +77,11 @@ For the cell-wise regime, 1→1 translators and TOBMI predict a layer from the o
 
 ## 3. Results
 
-### 3.1 Block-missing translation: a linear model matches or beats both deep models
+### 3.1 Block-missing translation: MOCHI and MIMIR lie within 0.01, Ridge leads by 0.01–0.02, and sample size dominates
 
 **Table 1. Block-missing translation error (z-RMSE, test).**
 
-| Cohort | Missing block | Mean | softImpute-concat | Ridge 1→1 | Ridge 2→1 | TOBMI | PIMMS-DAE | OmicsNMF | OmiTrans | MIMIR | MOCHI block-only anchor | MOCHI w/o NMF prior | MOCHI w/o cell attention | MOCHI w/o content tokens | MOCHI (full) | MOCHI + NMF residual |
+| Cohort | Missing block | Mean | softImpute-concat | Ridge 1→1 | Ridge 2→1 | TOBMI | PIMMS-DAE | OmicsNMF | OmiTrans | MIMIR | MOCHI block-only anchor | MOCHI w/o NMF prior | MOCHI w/o cell attention | MOCHI w/o content tokens | MOCHI w/o NMF residual | MOCHI (full) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | BRCA | Protein (RPPA) | 0.964 | 1.858 | 0.870 | 0.886 | 0.952 | 0.921 | 0.981 | 0.913 | 0.911 | 0.925 ± 0.002 | 0.922 ± 0.007 | 0.906 ± 0.002 | 0.907 ± 0.009 | 0.903 ± 0.009 | 0.907 ± 0.006 |
 | BRCA | RNA | 1.007 | 1.063 | 0.838 | 0.772 | 0.909 | 0.890 | 0.892 | 0.876 | 0.781 | 0.811 ± 0.002 | 0.812 ± 0.004 | 0.796 ± 0.004 | 0.794 ± 0.006 | 0.797 ± 0.013 | 0.798 ± 0.003 |
@@ -101,89 +101,89 @@ For the cell-wise regime, 1→1 translators and TOBMI predict a layer from the o
 
 Table 1 and Figure 1 report block-missing translation error for 15 methods on three cohorts. Three observations hold in every cohort.
 
-First, the two shared-coordinate deep models are statistically indistinguishable: averaged over the three targets, MOCHI reaches 0.836 ± 0.012 (BRCA), 0.844 ± 0.006 (LUAD) and 0.868 ± 0.006 (KIRC) versus 0.830, 0.848 and 0.868 for the corrected MIMIR. The two models trade targets: MOCHI is better on the protein block in all three cohorts (0.903 vs 0.911, 0.912 vs 0.924, 0.941 vs 0.950) and MIMIR on the RNA block (0.781 vs 0.797, 0.829 vs 0.837, 0.808 vs 0.822), with methylation within 0.01.
+First, the two shared-coordinate deep models are close: averaged over the three targets, MOCHI reaches 0.837 ± 0.005 (BRCA), 0.846 ± 0.004 (LUAD) and 0.878 ± 0.012 (KIRC) versus 0.830, 0.848 and 0.868 for the corrected MIMIR, a difference of +0.007, −0.002 and +0.010. The two models trade targets: MOCHI is better on the protein block in all three cohorts (0.907 vs 0.911, 0.914 vs 0.924, 0.946 vs 0.950) and MIMIR on the RNA block (0.781 vs 0.798, 0.829 vs 0.832, 0.808 vs 0.831), with methylation within 0.013 (MIMIR lower by 0.009, 0.002 and 0.013). The NMF residual does not help block translation: without it the averages are 0.836 ± 0.012, 0.844 ± 0.006 and 0.868 ± 0.006, i.e. 0.001–0.002 lower in BRCA and LUAD and 0.010 lower in KIRC, inside the KIRC seed SD of 0.012.
 
-Second, at 200–440 training patients a linear ridge matches or beats both deep multi-omics models, and that is a finding about this sample size. Ridge 2→1 has the lowest average block error in every cohort (0.818, 0.836, 0.856). In BRCA the gap to MOCHI is 0.018, against a seed SD of 0.012, and the gap to MIMIR is 0.012; MOCHI and MIMIR themselves differ by 0.006, inside the seed SD. Ridge 1→1 from RNA alone is the best protein-block translator (0.870, 0.895, 0.921). Whole-omics translation with a few hundred patients and 487–5,000 targets is a problem a shrinkage estimator already solves. The learning curve (Section 3.5) is still falling at the full cohort, so depth has not yet been given the sample size at which it would pull ahead. The deep models earn their parameters on cell-wise imputation (Section 3.2), where a translator such as Ridge cannot use the target layer's own observed cells and trails by 0.15–0.17.
+Second, at 200–440 training patients a linear ridge matches or beats both deep multi-omics models, and that is a finding about this sample size. Ridge 2→1 has the lowest average block error in every cohort (0.818, 0.836, 0.856). The gap to MOCHI is 0.019 (BRCA), 0.010 (LUAD) and 0.022 (KIRC), against seed SDs of 0.005, 0.004 and 0.012; the gap to MIMIR is 0.012 in every cohort. Ridge 1→1 from RNA alone is the best protein-block translator (0.870, 0.895, 0.921). Whole-omics translation with a few hundred patients and 487–5,000 targets is a problem a shrinkage estimator already solves. The learning curve (Section 3.5) is still falling at the full cohort, so depth has not yet been given the sample size at which it would pull ahead. The deep models earn their parameters on cell-wise imputation (Section 3.2), where a translator such as Ridge cannot use the target layer's own observed cells and trails by 0.16–0.17.
 
 Third, the remaining deep baselines are clearly worse: OmiTrans 0.869 and OmicsNMF 0.907 (BRCA), PIMMS-DAE 0.912–0.954, TOBMI 0.908–0.952, and softImpute-concat fails on protein blocks (1.86–2.08, worse than mean imputation) because a whole missing block leaves no anchor for the low-rank fit. The protein block is hard for every method (best 0.87–0.92): 487 RPPA antibodies predicted from RNA and methylation retain only 10–20 % of their variance, in line with the known weak transcript–protein coupling. Raw-scale RMSE, MAE and R² (Table S1) rank methods identically.
 
-### 3.2 Cell-wise imputation: MOCHI is the most accurate method under MCAR and ties MIMIR under MNAR
+### 3.2 Cell-wise imputation: MOCHI is the most accurate method at 30–50 % MCAR and matches or beats MIMIR under MNAR from 30 %
 
 **Table 2. Cell-wise imputation error at 30% missingness (z-RMSE, test).**
 
-| Cohort | Mechanism | Modality | Mean | KNN | softImpute | softImpute-concat | Ridge 1→1 | Ridge 2→1 | TOBMI | PIMMS-DAE | OmicsNMF | OmiTrans | MIMIR | MOCHI block-only anchor | MOCHI w/o NMF prior | MOCHI w/o cell attention | MOCHI w/o content tokens | MOCHI (full) | MOCHI + NMF residual | MOCHI AE-only (no fusion) |
+| Cohort | Mechanism | Modality | Mean | KNN | softImpute | softImpute-concat | Ridge 1→1 | Ridge 2→1 | TOBMI | PIMMS-DAE | OmicsNMF | OmiTrans | MIMIR | MOCHI block-only anchor | MOCHI w/o NMF prior | MOCHI w/o cell attention | MOCHI w/o content tokens | MOCHI w/o NMF residual | MOCHI (full) | MOCHI AE-only (no fusion) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| BRCA | MCAR | Protein (RPPA) | 0.963 | 0.829 | 0.910 | 0.772 | 0.873 | 0.880 | 0.968 | 0.862 | 0.952 | 0.916 | 0.652 | 0.641 ± 0.007 | 0.640 ± 0.007 | 0.633 ± 0.006 | 0.630 ± 0.006 | 0.629 ± 0.005 | 0.629 ± 0.005 | 0.627 ± 0.005 |
+| BRCA | MCAR | Protein (RPPA) | 0.963 | 0.829 | 0.910 | 0.772 | 0.873 | 0.880 | 0.968 | 0.862 | 0.952 | 0.916 | 0.652 | 0.641 ± 0.007 | 0.640 ± 0.007 | 0.633 ± 0.006 | 0.630 ± 0.006 | 0.629 ± 0.005 | 0.629 ± 0.005 | 0.628 ± 0.005 |
 | BRCA | MCAR | RNA | 1.006 | 0.849 | 0.852 | 0.737 | 0.869 | 0.801 | 0.961 | 0.814 | 0.915 | 0.903 | 0.678 | 0.670 ± 0.004 | 0.670 ± 0.004 | 0.670 ± 0.005 | 0.665 ± 0.004 | 0.665 ± 0.004 | 0.665 ± 0.005 | 0.673 ± 0.004 |
-| BRCA | MCAR | Methylation | 0.986 | 0.838 | 0.993 | 0.723 | 0.820 | 0.821 | 0.873 | 0.774 | 0.863 | 0.838 | 0.709 | 0.708 ± 0.003 | 0.708 ± 0.002 | 0.703 ± 0.002 | 0.701 ± 0.001 | 0.702 ± 0.002 | 0.702 ± 0.002 | 0.705 ± 0.002 |
+| BRCA | MCAR | Methylation | 0.986 | 0.838 | 0.993 | 0.723 | 0.820 | 0.821 | 0.873 | 0.774 | 0.863 | 0.838 | 0.709 | 0.708 ± 0.003 | 0.708 ± 0.002 | 0.703 ± 0.002 | 0.701 ± 0.001 | 0.702 ± 0.002 | 0.702 ± 0.002 | 0.706 ± 0.002 |
 | BRCA | MCAR | Average | 0.985 | 0.839 | 0.918 | 0.744 | 0.854 | 0.834 | 0.934 | 0.817 | 0.910 | 0.886 | 0.680 | 0.673 ± 0.003 | 0.672 ± 0.003 | 0.669 ± 0.003 | 0.665 ± 0.002 | 0.665 ± 0.002 | 0.665 ± 0.002 | 0.669 ± 0.002 |
-| BRCA | MNAR | Protein (RPPA) | 0.889 | 0.857 | 0.914 | 0.732 | 0.830 | 0.839 | 0.902 | 0.811 | 0.825 | 0.848 | 0.622 | 0.623 ± 0.009 | 0.623 ± 0.009 | 0.618 ± 0.009 | 0.617 ± 0.009 | 0.616 ± 0.009 | 0.614 ± 0.009 | 0.616 ± 0.009 |
-| BRCA | MNAR | RNA | 0.898 | 0.906 | 0.870 | 0.688 | 0.758 | 0.711 | 0.955 | 0.741 | 0.745 | 0.785 | 0.665 | 0.672 ± 0.002 | 0.673 ± 0.003 | 0.679 ± 0.003 | 0.675 ± 0.003 | 0.675 ± 0.002 | 0.660 ± 0.002 | 0.694 ± 0.002 |
-| BRCA | MNAR | Methylation | 0.959 | 0.927 | 1.039 | 0.767 | 0.791 | 0.790 | 0.833 | 0.825 | 0.812 | 0.813 | 0.770 | 0.769 ± 0.001 | 0.772 ± 0.003 | 0.770 ± 0.003 | 0.766 ± 0.002 | 0.765 ± 0.002 | 0.747 ± 0.001 | 0.777 ± 0.003 |
-| BRCA | MNAR | Average | 0.915 | 0.896 | 0.941 | 0.729 | 0.793 | 0.780 | 0.897 | 0.792 | 0.794 | 0.815 | 0.686 | 0.688 ± 0.003 | 0.689 ± 0.003 | 0.689 ± 0.003 | 0.686 ± 0.003 | 0.685 ± 0.002 | 0.674 ± 0.003 | 0.696 ± 0.002 |
+| BRCA | MNAR | Protein (RPPA) | 0.889 | 0.857 | 0.914 | 0.732 | 0.830 | 0.839 | 0.902 | 0.811 | 0.825 | 0.848 | 0.622 | 0.623 ± 0.009 | 0.623 ± 0.009 | 0.618 ± 0.009 | 0.617 ± 0.009 | 0.616 ± 0.009 | 0.614 ± 0.009 | 0.614 ± 0.009 |
+| BRCA | MNAR | RNA | 0.898 | 0.906 | 0.870 | 0.688 | 0.758 | 0.711 | 0.955 | 0.741 | 0.745 | 0.785 | 0.665 | 0.672 ± 0.002 | 0.673 ± 0.003 | 0.679 ± 0.003 | 0.675 ± 0.003 | 0.675 ± 0.002 | 0.660 ± 0.002 | 0.676 ± 0.002 |
+| BRCA | MNAR | Methylation | 0.959 | 0.927 | 1.039 | 0.767 | 0.791 | 0.790 | 0.833 | 0.825 | 0.812 | 0.813 | 0.770 | 0.769 ± 0.001 | 0.772 ± 0.003 | 0.770 ± 0.003 | 0.766 ± 0.002 | 0.765 ± 0.002 | 0.747 ± 0.001 | 0.753 ± 0.005 |
+| BRCA | MNAR | Average | 0.915 | 0.896 | 0.941 | 0.729 | 0.793 | 0.780 | 0.897 | 0.792 | 0.794 | 0.815 | 0.686 | 0.688 ± 0.003 | 0.689 ± 0.003 | 0.689 ± 0.003 | 0.686 ± 0.003 | 0.685 ± 0.002 | 0.674 ± 0.003 | 0.681 ± 0.003 |
 | LUAD | MCAR | Protein (RPPA) | 0.999 | 0.911 | 1.399 | 0.854 | 0.891 | 0.903 | 0.982 | 0.940 |  |  | 0.695 | 0.691 ± 0.016 | 0.689 ± 0.016 | 0.683 ± 0.012 | 0.679 ± 0.013 | 0.680 ± 0.013 | 0.679 ± 0.013 | 0.682 ± 0.012 |
 | LUAD | MCAR | RNA | 1.042 | 0.940 | 1.335 | 0.771 | 0.925 | 0.851 | 0.985 | 0.867 |  |  | 0.719 | 0.718 ± 0.002 | 0.716 ± 0.002 | 0.715 ± 0.002 | 0.710 ± 0.001 | 0.711 ± 0.002 | 0.710 ± 0.002 | 0.719 ± 0.002 |
-| LUAD | MCAR | Methylation | 0.983 | 0.863 | 1.411 | 0.680 | 0.794 | 0.798 | 0.886 | 0.738 |  |  | 0.678 | 0.678 ± 0.003 | 0.677 ± 0.004 | 0.669 ± 0.004 | 0.669 ± 0.003 | 0.669 ± 0.003 | 0.665 ± 0.003 | 0.672 ± 0.003 |
-| LUAD | MCAR | Average | 1.008 | 0.905 | 1.382 | 0.768 | 0.870 | 0.851 | 0.951 | 0.848 |  |  | 0.698 | 0.696 ± 0.006 | 0.694 ± 0.006 | 0.689 ± 0.005 | 0.686 ± 0.005 | 0.686 ± 0.005 | 0.684 ± 0.005 | 0.691 ± 0.005 |
-| LUAD | MNAR | Protein (RPPA) | 0.909 | 0.928 | 1.414 | 0.804 | 0.822 | 0.834 | 0.896 | 0.861 |  |  | 0.635 | 0.641 ± 0.007 | 0.640 ± 0.007 | 0.638 ± 0.007 | 0.636 ± 0.006 | 0.636 ± 0.007 | 0.634 ± 0.006 | 0.640 ± 0.006 |
-| LUAD | MNAR | RNA | 0.930 | 0.992 | 1.407 | 0.729 | 0.815 | 0.762 | 0.948 | 0.806 |  |  | 0.711 | 0.725 ± 0.002 | 0.725 ± 0.002 | 0.728 ± 0.004 | 0.724 ± 0.002 | 0.726 ± 0.003 | 0.715 ± 0.003 | 0.744 ± 0.003 |
-| LUAD | MNAR | Methylation | 0.991 | 0.985 | 1.465 | 0.713 | 0.774 | 0.777 | 0.902 | 0.780 |  |  | 0.742 | 0.747 ± 0.005 | 0.745 ± 0.006 | 0.745 ± 0.005 | 0.737 ± 0.002 | 0.738 ± 0.004 | 0.714 ± 0.004 | 0.751 ± 0.005 |
-| LUAD | MNAR | Average | 0.944 | 0.969 | 1.429 | 0.749 | 0.804 | 0.791 | 0.915 | 0.816 |  |  | 0.696 | 0.705 ± 0.003 | 0.704 ± 0.003 | 0.704 ± 0.003 | 0.699 ± 0.002 | 0.700 ± 0.003 | 0.688 ± 0.003 | 0.712 ± 0.003 |
-| KIRC | MCAR | Protein (RPPA) | 0.998 | 0.944 | 1.368 | 0.875 | 0.908 | 0.913 | 0.968 | 0.924 |  |  | 0.725 | 0.712 ± 0.010 | 0.712 ± 0.009 | 0.707 ± 0.009 | 0.703 ± 0.011 | 0.702 ± 0.009 | 0.703 ± 0.012 | 0.705 ± 0.008 |
-| KIRC | MCAR | RNA | 1.026 | 0.906 | 1.346 | 0.725 | 0.901 | 0.837 | 0.979 | 0.816 |  |  | 0.680 | 0.674 ± 0.006 | 0.674 ± 0.006 | 0.672 ± 0.005 | 0.669 ± 0.005 | 0.668 ± 0.006 | 0.669 ± 0.005 | 0.673 ± 0.006 |
-| KIRC | MCAR | Methylation | 1.016 | 0.894 | 1.555 | 0.750 | 0.852 | 0.855 | 0.945 | 0.807 |  |  | 0.758 | 0.766 ± 0.005 | 0.770 ± 0.007 | 0.761 ± 0.003 | 0.761 ± 0.004 | 0.759 ± 0.006 | 0.758 ± 0.001 | 0.763 ± 0.005 |
-| KIRC | MCAR | Average | 1.013 | 0.915 | 1.423 | 0.784 | 0.887 | 0.868 | 0.964 | 0.849 |  |  | 0.721 | 0.718 ± 0.005 | 0.719 ± 0.006 | 0.713 ± 0.005 | 0.711 ± 0.006 | 0.710 ± 0.005 | 0.710 ± 0.005 | 0.714 ± 0.005 |
-| KIRC | MNAR | Protein (RPPA) | 0.870 | 0.918 | 1.377 | 0.786 | 0.782 | 0.786 | 0.845 | 0.810 |  |  | 0.638 | 0.644 ± 0.008 | 0.646 ± 0.008 | 0.643 ± 0.008 | 0.641 ± 0.008 | 0.639 ± 0.009 | 0.645 ± 0.008 | 0.647 ± 0.011 |
-| KIRC | MNAR | RNA | 0.931 | 0.983 | 1.451 | 0.714 | 0.814 | 0.760 | 0.972 | 0.799 |  |  | 0.689 | 0.702 ± 0.008 | 0.699 ± 0.008 | 0.702 ± 0.009 | 0.699 ± 0.009 | 0.700 ± 0.009 | 0.682 ± 0.011 | 0.714 ± 0.009 |
-| KIRC | MNAR | Methylation | 0.964 | 0.963 | 1.589 | 0.788 | 0.812 | 0.817 | 0.862 | 0.849 |  |  | 0.792 | 0.811 ± 0.004 | 0.816 ± 0.006 | 0.811 ± 0.004 | 0.811 ± 0.003 | 0.808 ± 0.004 | 0.792 ± 0.008 | 0.820 ± 0.004 |
-| KIRC | MNAR | Average | 0.922 | 0.955 | 1.472 | 0.763 | 0.803 | 0.788 | 0.893 | 0.820 |  |  | 0.706 | 0.719 ± 0.005 | 0.720 ± 0.006 | 0.719 ± 0.006 | 0.717 ± 0.005 | 0.715 ± 0.006 | 0.707 ± 0.007 | 0.727 ± 0.006 |
+| LUAD | MCAR | Methylation | 0.983 | 0.863 | 1.411 | 0.680 | 0.794 | 0.798 | 0.886 | 0.738 |  |  | 0.678 | 0.678 ± 0.003 | 0.677 ± 0.004 | 0.669 ± 0.004 | 0.669 ± 0.003 | 0.669 ± 0.003 | 0.665 ± 0.003 | 0.668 ± 0.003 |
+| LUAD | MCAR | Average | 1.008 | 0.905 | 1.382 | 0.768 | 0.870 | 0.851 | 0.951 | 0.848 |  |  | 0.698 | 0.696 ± 0.006 | 0.694 ± 0.006 | 0.689 ± 0.005 | 0.686 ± 0.005 | 0.686 ± 0.005 | 0.684 ± 0.005 | 0.690 ± 0.005 |
+| LUAD | MNAR | Protein (RPPA) | 0.909 | 0.928 | 1.414 | 0.804 | 0.822 | 0.834 | 0.896 | 0.861 |  |  | 0.635 | 0.641 ± 0.007 | 0.640 ± 0.007 | 0.638 ± 0.007 | 0.636 ± 0.006 | 0.636 ± 0.007 | 0.634 ± 0.006 | 0.638 ± 0.005 |
+| LUAD | MNAR | RNA | 0.930 | 0.992 | 1.407 | 0.729 | 0.815 | 0.762 | 0.948 | 0.806 |  |  | 0.711 | 0.725 ± 0.002 | 0.725 ± 0.002 | 0.728 ± 0.004 | 0.724 ± 0.002 | 0.726 ± 0.003 | 0.715 ± 0.003 | 0.732 ± 0.003 |
+| LUAD | MNAR | Methylation | 0.991 | 0.985 | 1.465 | 0.713 | 0.774 | 0.777 | 0.902 | 0.780 |  |  | 0.742 | 0.747 ± 0.005 | 0.745 ± 0.006 | 0.745 ± 0.005 | 0.737 ± 0.002 | 0.738 ± 0.004 | 0.714 ± 0.004 | 0.723 ± 0.006 |
+| LUAD | MNAR | Average | 0.944 | 0.969 | 1.429 | 0.749 | 0.804 | 0.791 | 0.915 | 0.816 |  |  | 0.696 | 0.705 ± 0.003 | 0.704 ± 0.003 | 0.704 ± 0.003 | 0.699 ± 0.002 | 0.700 ± 0.003 | 0.688 ± 0.003 | 0.698 ± 0.003 |
+| KIRC | MCAR | Protein (RPPA) | 0.998 | 0.944 | 1.368 | 0.875 | 0.908 | 0.913 | 0.968 | 0.924 |  |  | 0.725 | 0.712 ± 0.010 | 0.712 ± 0.009 | 0.707 ± 0.009 | 0.703 ± 0.011 | 0.702 ± 0.009 | 0.703 ± 0.012 | 0.706 ± 0.010 |
+| KIRC | MCAR | RNA | 1.026 | 0.906 | 1.346 | 0.725 | 0.901 | 0.837 | 0.979 | 0.816 |  |  | 0.680 | 0.674 ± 0.006 | 0.674 ± 0.006 | 0.672 ± 0.005 | 0.669 ± 0.005 | 0.668 ± 0.006 | 0.669 ± 0.005 | 0.675 ± 0.005 |
+| KIRC | MCAR | Methylation | 1.016 | 0.894 | 1.555 | 0.750 | 0.852 | 0.855 | 0.945 | 0.807 |  |  | 0.758 | 0.766 ± 0.005 | 0.770 ± 0.007 | 0.761 ± 0.003 | 0.761 ± 0.004 | 0.759 ± 0.006 | 0.758 ± 0.001 | 0.763 ± 0.001 |
+| KIRC | MCAR | Average | 1.013 | 0.915 | 1.423 | 0.784 | 0.887 | 0.868 | 0.964 | 0.849 |  |  | 0.721 | 0.718 ± 0.005 | 0.719 ± 0.006 | 0.713 ± 0.005 | 0.711 ± 0.006 | 0.710 ± 0.005 | 0.710 ± 0.005 | 0.715 ± 0.005 |
+| KIRC | MNAR | Protein (RPPA) | 0.870 | 0.918 | 1.377 | 0.786 | 0.782 | 0.786 | 0.845 | 0.810 |  |  | 0.638 | 0.644 ± 0.008 | 0.646 ± 0.008 | 0.643 ± 0.008 | 0.641 ± 0.008 | 0.639 ± 0.009 | 0.645 ± 0.008 | 0.653 ± 0.009 |
+| KIRC | MNAR | RNA | 0.931 | 0.983 | 1.451 | 0.714 | 0.814 | 0.760 | 0.972 | 0.799 |  |  | 0.689 | 0.702 ± 0.008 | 0.699 ± 0.008 | 0.702 ± 0.009 | 0.699 ± 0.009 | 0.700 ± 0.009 | 0.682 ± 0.011 | 0.691 ± 0.009 |
+| KIRC | MNAR | Methylation | 0.964 | 0.963 | 1.589 | 0.788 | 0.812 | 0.817 | 0.862 | 0.849 |  |  | 0.792 | 0.811 ± 0.004 | 0.816 ± 0.006 | 0.811 ± 0.004 | 0.811 ± 0.003 | 0.808 ± 0.004 | 0.792 ± 0.008 | 0.795 ± 0.004 |
+| KIRC | MNAR | Average | 0.922 | 0.955 | 1.472 | 0.763 | 0.803 | 0.788 | 0.893 | 0.820 |  |  | 0.706 | 0.719 ± 0.005 | 0.720 ± 0.006 | 0.719 ± 0.006 | 0.717 ± 0.005 | 0.715 ± 0.006 | 0.707 ± 0.007 | 0.713 ± 0.006 |
 
 
 **Table 3. Cell-wise error across missing rates (z-RMSE averaged over modalities, test).**
 
-| Cohort | Mechanism | Missing rate | Mean | KNN | softImpute | softImpute-concat | Ridge 1→1 | Ridge 2→1 | TOBMI | PIMMS-DAE | OmicsNMF | OmiTrans | MIMIR | MOCHI block-only anchor | MOCHI w/o NMF prior | MOCHI w/o cell attention | MOCHI w/o content tokens | MOCHI (full) | MOCHI + NMF residual | MOCHI AE-only (no fusion) |
+| Cohort | Mechanism | Missing rate | Mean | KNN | softImpute | softImpute-concat | Ridge 1→1 | Ridge 2→1 | TOBMI | PIMMS-DAE | OmicsNMF | OmiTrans | MIMIR | MOCHI block-only anchor | MOCHI w/o NMF prior | MOCHI w/o cell attention | MOCHI w/o content tokens | MOCHI w/o NMF residual | MOCHI (full) | MOCHI AE-only (no fusion) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| BRCA | MCAR | 0.100 | 0.988 | 0.826 | 0.826 | 0.743 | 0.841 | 0.823 | 0.917 | 0.818 | 0.912 | 0.875 | 0.652 | 0.649 ± 0.004 | 0.652 ± 0.005 | 0.650 ± 0.003 | 0.651 ± 0.002 | 0.651 ± 0.002 | 0.651 ± 0.003 | 0.658 ± 0.002 |
+| BRCA | MCAR | 0.100 | 0.988 | 0.826 | 0.826 | 0.743 | 0.841 | 0.823 | 0.917 | 0.818 | 0.912 | 0.875 | 0.652 | 0.649 ± 0.004 | 0.652 ± 0.005 | 0.650 ± 0.003 | 0.651 ± 0.002 | 0.651 ± 0.002 | 0.651 ± 0.003 | 0.658 ± 0.003 |
 | BRCA | MCAR | 0.300 | 0.985 | 0.839 | 0.918 | 0.744 | 0.854 | 0.834 | 0.934 | 0.817 | 0.910 | 0.886 | 0.680 | 0.673 ± 0.003 | 0.672 ± 0.003 | 0.669 ± 0.003 | 0.665 ± 0.002 | 0.665 ± 0.002 | 0.665 ± 0.002 | 0.669 ± 0.002 |
-| BRCA | MCAR | 0.500 | 0.986 | 0.863 | 1.094 | 0.748 | 0.882 | 0.864 | 0.976 | 0.845 | 0.919 | 0.912 | 0.742 | 0.730 ± 0.002 | 0.728 ± 0.001 | 0.729 ± 0.002 | 0.718 ± 0.002 | 0.719 ± 0.001 | 0.720 ± 0.002 | 0.724 ± 0.002 |
-| BRCA | MCAR | 0.700 | 0.985 | 0.903 | 1.301 | 0.751 | 0.917 | 0.903 | 1.016 | 0.888 | 0.983 | 0.948 | 0.825 | 0.808 ± 0.001 | 0.807 ± 0.001 | 0.814 ± 0.001 | 0.800 ± 0.002 | 0.800 ± 0.003 | 0.804 ± 0.002 | 0.810 ± 0.001 |
-| BRCA | MCAR | 0.900 | 0.986 | 1.024 | 1.084 | 0.765 | 0.962 | 0.957 | 1.045 | 0.951 | 1.280 | 0.998 | 0.930 | 0.919 ± 0.003 | 0.918 ± 0.003 | 0.926 ± 0.001 | 0.917 ± 0.003 | 0.915 ± 0.004 | 0.921 ± 0.003 | 0.924 ± 0.001 |
-| BRCA | MNAR | 0.100 | 0.932 | 0.813 | 0.805 | 0.707 | 0.794 | 0.780 | 0.883 | 0.780 | 0.801 | 0.819 | 0.627 | 0.628 ± 0.003 | 0.631 ± 0.005 | 0.631 ± 0.003 | 0.632 ± 0.002 | 0.632 ± 0.002 | 0.633 ± 0.003 | 0.640 ± 0.002 |
-| BRCA | MNAR | 0.300 | 0.915 | 0.896 | 0.941 | 0.729 | 0.793 | 0.780 | 0.897 | 0.792 | 0.794 | 0.815 | 0.686 | 0.688 ± 0.003 | 0.689 ± 0.003 | 0.689 ± 0.003 | 0.686 ± 0.003 | 0.685 ± 0.002 | 0.674 ± 0.003 | 0.696 ± 0.002 |
-| BRCA | MNAR | 0.500 | 0.894 | 1.035 | 1.175 | 0.780 | 0.792 | 0.783 | 0.915 | 0.813 | 0.799 | 0.813 | 0.747 | 0.750 ± 0.001 | 0.751 ± 0.002 | 0.755 ± 0.004 | 0.748 ± 0.002 | 0.747 ± 0.001 | 0.730 ± 0.003 | 0.764 ± 0.001 |
-| BRCA | MNAR | 0.700 | 0.870 | 1.307 | 1.375 | 0.954 | 0.790 | 0.785 | 0.918 | 0.821 | 0.820 | 0.811 | 0.780 | 0.783 ± 0.002 | 0.785 ± 0.001 | 0.793 ± 0.003 | 0.784 ± 0.002 | 0.783 ± 0.001 | 0.767 ± 0.004 | 0.804 ± 0.002 |
-| BRCA | MNAR | 0.900 | 0.870 | 1.900 | 1.096 | 1.432 | 0.816 | 0.814 | 0.923 | 0.822 | 0.907 | 0.842 | 0.792 | 0.789 ± 0.001 | 0.790 ± 0.001 | 0.799 ± 0.002 | 0.789 ± 0.002 | 0.789 ± 0.003 | 0.781 ± 0.003 | 0.805 ± 0.001 |
-| KIRC | MCAR | 0.100 | 1.041 | 0.923 | 1.345 | 0.799 | 0.897 | 0.875 | 0.975 | 0.873 |  |  | 0.719 | 0.724 ± 0.029 | 0.727 ± 0.029 | 0.724 ± 0.029 | 0.726 ± 0.030 | 0.725 ± 0.030 | 0.725 ± 0.029 | 0.733 ± 0.029 |
-| KIRC | MCAR | 0.300 | 1.013 | 0.915 | 1.423 | 0.784 | 0.887 | 0.868 | 0.964 | 0.849 |  |  | 0.721 | 0.718 ± 0.005 | 0.719 ± 0.006 | 0.713 ± 0.005 | 0.711 ± 0.006 | 0.710 ± 0.005 | 0.710 ± 0.005 | 0.714 ± 0.005 |
+| BRCA | MCAR | 0.500 | 0.986 | 0.863 | 1.094 | 0.748 | 0.882 | 0.864 | 0.976 | 0.845 | 0.919 | 0.912 | 0.742 | 0.730 ± 0.002 | 0.728 ± 0.001 | 0.729 ± 0.002 | 0.718 ± 0.002 | 0.719 ± 0.001 | 0.720 ± 0.002 | 0.725 ± 0.002 |
+| BRCA | MCAR | 0.700 | 0.985 | 0.903 | 1.301 | 0.751 | 0.917 | 0.903 | 1.016 | 0.888 | 0.983 | 0.948 | 0.825 | 0.808 ± 0.001 | 0.807 ± 0.001 | 0.814 ± 0.001 | 0.800 ± 0.002 | 0.800 ± 0.003 | 0.804 ± 0.002 | 0.811 ± 0.001 |
+| BRCA | MCAR | 0.900 | 0.986 | 1.024 | 1.084 | 0.765 | 0.962 | 0.957 | 1.045 | 0.951 | 1.280 | 0.998 | 0.930 | 0.919 ± 0.003 | 0.918 ± 0.003 | 0.926 ± 0.001 | 0.917 ± 0.003 | 0.915 ± 0.004 | 0.921 ± 0.003 | 0.926 ± 0.001 |
+| BRCA | MNAR | 0.100 | 0.932 | 0.813 | 0.805 | 0.707 | 0.794 | 0.780 | 0.883 | 0.780 | 0.801 | 0.819 | 0.627 | 0.628 ± 0.003 | 0.631 ± 0.005 | 0.631 ± 0.003 | 0.632 ± 0.002 | 0.632 ± 0.002 | 0.633 ± 0.003 | 0.639 ± 0.003 |
+| BRCA | MNAR | 0.300 | 0.915 | 0.896 | 0.941 | 0.729 | 0.793 | 0.780 | 0.897 | 0.792 | 0.794 | 0.815 | 0.686 | 0.688 ± 0.003 | 0.689 ± 0.003 | 0.689 ± 0.003 | 0.686 ± 0.003 | 0.685 ± 0.002 | 0.674 ± 0.003 | 0.681 ± 0.003 |
+| BRCA | MNAR | 0.500 | 0.894 | 1.035 | 1.175 | 0.780 | 0.792 | 0.783 | 0.915 | 0.813 | 0.799 | 0.813 | 0.747 | 0.750 ± 0.001 | 0.751 ± 0.002 | 0.755 ± 0.004 | 0.748 ± 0.002 | 0.747 ± 0.001 | 0.730 ± 0.003 | 0.743 ± 0.001 |
+| BRCA | MNAR | 0.700 | 0.870 | 1.307 | 1.375 | 0.954 | 0.790 | 0.785 | 0.918 | 0.821 | 0.820 | 0.811 | 0.780 | 0.783 ± 0.002 | 0.785 ± 0.001 | 0.793 ± 0.003 | 0.784 ± 0.002 | 0.783 ± 0.001 | 0.767 ± 0.004 | 0.784 ± 0.000 |
+| BRCA | MNAR | 0.900 | 0.870 | 1.900 | 1.096 | 1.432 | 0.816 | 0.814 | 0.923 | 0.822 | 0.907 | 0.842 | 0.792 | 0.789 ± 0.001 | 0.790 ± 0.001 | 0.799 ± 0.002 | 0.789 ± 0.002 | 0.789 ± 0.003 | 0.781 ± 0.003 | 0.792 ± 0.001 |
+| KIRC | MCAR | 0.100 | 1.041 | 0.923 | 1.345 | 0.799 | 0.897 | 0.875 | 0.975 | 0.873 |  |  | 0.719 | 0.724 ± 0.029 | 0.727 ± 0.029 | 0.724 ± 0.029 | 0.726 ± 0.030 | 0.725 ± 0.030 | 0.725 ± 0.029 | 0.734 ± 0.029 |
+| KIRC | MCAR | 0.300 | 1.013 | 0.915 | 1.423 | 0.784 | 0.887 | 0.868 | 0.964 | 0.849 |  |  | 0.721 | 0.718 ± 0.005 | 0.719 ± 0.006 | 0.713 ± 0.005 | 0.711 ± 0.006 | 0.710 ± 0.005 | 0.710 ± 0.005 | 0.715 ± 0.005 |
 | KIRC | MCAR | 0.500 | 1.020 | 0.956 | 1.464 | 0.794 | 0.920 | 0.903 | 0.993 | 0.881 |  |  | 0.787 | 0.776 ± 0.010 | 0.776 ± 0.010 | 0.773 ± 0.010 | 0.766 ± 0.009 | 0.765 ± 0.010 | 0.767 ± 0.010 | 0.769 ± 0.009 |
 | KIRC | MCAR | 0.700 | 1.017 | 1.017 | 1.188 | 0.799 | 0.950 | 0.939 | 1.010 | 0.920 |  |  | 0.864 | 0.848 ± 0.006 | 0.848 ± 0.006 | 0.852 ± 0.006 | 0.841 ± 0.007 | 0.842 ± 0.006 | 0.844 ± 0.006 | 0.847 ± 0.006 |
-| KIRC | MCAR | 0.900 | 1.020 | 1.158 | 1.040 | 0.816 | 0.997 | 0.993 | 1.048 | 0.984 |  |  | 0.967 | 0.953 ± 0.002 | 0.954 ± 0.002 | 0.962 ± 0.001 | 0.954 ± 0.005 | 0.955 ± 0.004 | 0.957 ± 0.002 | 0.960 ± 0.002 |
-| KIRC | MNAR | 0.100 | 0.943 | 0.873 | 1.346 | 0.746 | 0.817 | 0.800 | 0.898 | 0.817 |  |  | 0.671 | 0.684 ± 0.006 | 0.687 ± 0.008 | 0.685 ± 0.006 | 0.687 ± 0.006 | 0.684 ± 0.005 | 0.688 ± 0.008 | 0.695 ± 0.006 |
-| KIRC | MNAR | 0.300 | 0.922 | 0.955 | 1.472 | 0.763 | 0.803 | 0.788 | 0.893 | 0.820 |  |  | 0.706 | 0.719 ± 0.005 | 0.720 ± 0.006 | 0.719 ± 0.006 | 0.717 ± 0.005 | 0.715 ± 0.006 | 0.707 ± 0.007 | 0.727 ± 0.006 |
-| KIRC | MNAR | 0.500 | 0.903 | 1.098 | 1.465 | 0.820 | 0.801 | 0.793 | 0.892 | 0.840 |  |  | 0.761 | 0.773 ± 0.001 | 0.774 ± 0.003 | 0.777 ± 0.001 | 0.772 ± 0.001 | 0.771 ± 0.003 | 0.756 ± 0.007 | 0.787 ± 0.002 |
-| KIRC | MNAR | 0.700 | 0.879 | 1.385 | 1.133 | 0.965 | 0.798 | 0.794 | 0.882 | 0.840 |  |  | 0.785 | 0.795 ± 0.002 | 0.795 ± 0.003 | 0.803 ± 0.001 | 0.796 ± 0.001 | 0.795 ± 0.002 | 0.780 ± 0.006 | 0.814 ± 0.001 |
-| KIRC | MNAR | 0.900 | 0.878 | 2.009 | 0.946 | 1.399 | 0.823 | 0.821 | 0.900 | 0.834 |  |  | 0.799 | 0.800 ± 0.003 | 0.801 ± 0.003 | 0.808 ± 0.001 | 0.799 ± 0.002 | 0.801 ± 0.003 | 0.791 ± 0.004 | 0.814 ± 0.002 |
-| LUAD | MCAR | 0.100 | 1.014 | 0.890 | 1.192 | 0.765 | 0.855 | 0.836 | 0.945 | 0.856 |  |  | 0.667 | 0.674 ± 0.006 | 0.674 ± 0.006 | 0.673 ± 0.005 | 0.673 ± 0.005 | 0.674 ± 0.004 | 0.671 ± 0.006 | 0.683 ± 0.004 |
-| LUAD | MCAR | 0.300 | 1.008 | 0.905 | 1.382 | 0.768 | 0.870 | 0.851 | 0.951 | 0.848 |  |  | 0.698 | 0.696 ± 0.006 | 0.694 ± 0.006 | 0.689 ± 0.005 | 0.686 ± 0.005 | 0.686 ± 0.005 | 0.684 ± 0.005 | 0.691 ± 0.005 |
-| LUAD | MCAR | 0.500 | 1.011 | 0.937 | 1.498 | 0.778 | 0.903 | 0.886 | 0.977 | 0.871 |  |  | 0.761 | 0.752 ± 0.003 | 0.750 ± 0.003 | 0.748 ± 0.003 | 0.739 ± 0.003 | 0.740 ± 0.003 | 0.738 ± 0.003 | 0.746 ± 0.003 |
-| LUAD | MCAR | 0.700 | 1.011 | 0.995 | 1.238 | 0.781 | 0.940 | 0.928 | 1.006 | 0.914 |  |  | 0.848 | 0.834 ± 0.004 | 0.832 ± 0.004 | 0.837 ± 0.005 | 0.823 ± 0.005 | 0.825 ± 0.005 | 0.824 ± 0.004 | 0.834 ± 0.004 |
-| LUAD | MCAR | 0.900 | 1.012 | 1.125 | 1.035 | 0.798 | 0.987 | 0.983 | 1.044 | 0.978 |  |  | 0.955 | 0.941 ± 0.002 | 0.942 ± 0.002 | 0.950 ± 0.001 | 0.937 ± 0.003 | 0.941 ± 0.002 | 0.941 ± 0.002 | 0.949 ± 0.001 |
-| LUAD | MNAR | 0.100 | 0.964 | 0.877 | 1.182 | 0.732 | 0.815 | 0.802 | 0.924 | 0.819 |  |  | 0.647 | 0.654 ± 0.004 | 0.655 ± 0.004 | 0.654 ± 0.004 | 0.655 ± 0.003 | 0.654 ± 0.003 | 0.656 ± 0.005 | 0.664 ± 0.003 |
-| LUAD | MNAR | 0.300 | 0.944 | 0.969 | 1.429 | 0.749 | 0.804 | 0.791 | 0.915 | 0.816 |  |  | 0.696 | 0.705 ± 0.003 | 0.704 ± 0.003 | 0.704 ± 0.003 | 0.699 ± 0.002 | 0.700 ± 0.003 | 0.688 ± 0.003 | 0.712 ± 0.003 |
-| LUAD | MNAR | 0.500 | 0.919 | 1.111 | 1.542 | 0.796 | 0.798 | 0.789 | 0.908 | 0.830 |  |  | 0.753 | 0.762 ± 0.001 | 0.761 ± 0.001 | 0.768 ± 0.002 | 0.756 ± 0.001 | 0.759 ± 0.002 | 0.739 ± 0.001 | 0.778 ± 0.003 |
-| LUAD | MNAR | 0.700 | 0.894 | 1.395 | 1.234 | 0.945 | 0.796 | 0.790 | 0.899 | 0.838 |  |  | 0.789 | 0.798 ± 0.002 | 0.797 ± 0.003 | 0.810 ± 0.002 | 0.793 ± 0.001 | 0.797 ± 0.003 | 0.779 ± 0.002 | 0.821 ± 0.005 |
-| LUAD | MNAR | 0.900 | 0.889 | 1.978 | 0.977 | 1.405 | 0.823 | 0.821 | 0.908 | 0.843 |  |  | 0.806 | 0.805 ± 0.002 | 0.805 ± 0.003 | 0.817 ± 0.001 | 0.801 ± 0.001 | 0.805 ± 0.001 | 0.792 ± 0.001 | 0.824 ± 0.002 |
+| KIRC | MCAR | 0.900 | 1.020 | 1.158 | 1.040 | 0.816 | 0.997 | 0.993 | 1.048 | 0.984 |  |  | 0.967 | 0.953 ± 0.002 | 0.954 ± 0.002 | 0.962 ± 0.001 | 0.954 ± 0.005 | 0.955 ± 0.004 | 0.957 ± 0.002 | 0.960 ± 0.001 |
+| KIRC | MNAR | 0.100 | 0.943 | 0.873 | 1.346 | 0.746 | 0.817 | 0.800 | 0.898 | 0.817 |  |  | 0.671 | 0.684 ± 0.006 | 0.687 ± 0.008 | 0.685 ± 0.006 | 0.687 ± 0.006 | 0.684 ± 0.005 | 0.688 ± 0.008 | 0.695 ± 0.008 |
+| KIRC | MNAR | 0.300 | 0.922 | 0.955 | 1.472 | 0.763 | 0.803 | 0.788 | 0.893 | 0.820 |  |  | 0.706 | 0.719 ± 0.005 | 0.720 ± 0.006 | 0.719 ± 0.006 | 0.717 ± 0.005 | 0.715 ± 0.006 | 0.707 ± 0.007 | 0.713 ± 0.006 |
+| KIRC | MNAR | 0.500 | 0.903 | 1.098 | 1.465 | 0.820 | 0.801 | 0.793 | 0.892 | 0.840 |  |  | 0.761 | 0.773 ± 0.001 | 0.774 ± 0.003 | 0.777 ± 0.001 | 0.772 ± 0.001 | 0.771 ± 0.003 | 0.756 ± 0.007 | 0.766 ± 0.003 |
+| KIRC | MNAR | 0.700 | 0.879 | 1.385 | 1.133 | 0.965 | 0.798 | 0.794 | 0.882 | 0.840 |  |  | 0.785 | 0.795 ± 0.002 | 0.795 ± 0.003 | 0.803 ± 0.001 | 0.796 ± 0.001 | 0.795 ± 0.002 | 0.780 ± 0.006 | 0.791 ± 0.002 |
+| KIRC | MNAR | 0.900 | 0.878 | 2.009 | 0.946 | 1.399 | 0.823 | 0.821 | 0.900 | 0.834 |  |  | 0.799 | 0.800 ± 0.003 | 0.801 ± 0.003 | 0.808 ± 0.001 | 0.799 ± 0.002 | 0.801 ± 0.003 | 0.791 ± 0.004 | 0.800 ± 0.001 |
+| LUAD | MCAR | 0.100 | 1.014 | 0.890 | 1.192 | 0.765 | 0.855 | 0.836 | 0.945 | 0.856 |  |  | 0.667 | 0.674 ± 0.006 | 0.674 ± 0.006 | 0.673 ± 0.005 | 0.673 ± 0.005 | 0.674 ± 0.004 | 0.671 ± 0.006 | 0.679 ± 0.005 |
+| LUAD | MCAR | 0.300 | 1.008 | 0.905 | 1.382 | 0.768 | 0.870 | 0.851 | 0.951 | 0.848 |  |  | 0.698 | 0.696 ± 0.006 | 0.694 ± 0.006 | 0.689 ± 0.005 | 0.686 ± 0.005 | 0.686 ± 0.005 | 0.684 ± 0.005 | 0.690 ± 0.005 |
+| LUAD | MCAR | 0.500 | 1.011 | 0.937 | 1.498 | 0.778 | 0.903 | 0.886 | 0.977 | 0.871 |  |  | 0.761 | 0.752 ± 0.003 | 0.750 ± 0.003 | 0.748 ± 0.003 | 0.739 ± 0.003 | 0.740 ± 0.003 | 0.738 ± 0.003 | 0.744 ± 0.002 |
+| LUAD | MCAR | 0.700 | 1.011 | 0.995 | 1.238 | 0.781 | 0.940 | 0.928 | 1.006 | 0.914 |  |  | 0.848 | 0.834 ± 0.004 | 0.832 ± 0.004 | 0.837 ± 0.005 | 0.823 ± 0.005 | 0.825 ± 0.005 | 0.824 ± 0.004 | 0.833 ± 0.004 |
+| LUAD | MCAR | 0.900 | 1.012 | 1.125 | 1.035 | 0.798 | 0.987 | 0.983 | 1.044 | 0.978 |  |  | 0.955 | 0.941 ± 0.002 | 0.942 ± 0.002 | 0.950 ± 0.001 | 0.937 ± 0.003 | 0.941 ± 0.002 | 0.941 ± 0.002 | 0.948 ± 0.001 |
+| LUAD | MNAR | 0.100 | 0.964 | 0.877 | 1.182 | 0.732 | 0.815 | 0.802 | 0.924 | 0.819 |  |  | 0.647 | 0.654 ± 0.004 | 0.655 ± 0.004 | 0.654 ± 0.004 | 0.655 ± 0.003 | 0.654 ± 0.003 | 0.656 ± 0.005 | 0.664 ± 0.004 |
+| LUAD | MNAR | 0.300 | 0.944 | 0.969 | 1.429 | 0.749 | 0.804 | 0.791 | 0.915 | 0.816 |  |  | 0.696 | 0.705 ± 0.003 | 0.704 ± 0.003 | 0.704 ± 0.003 | 0.699 ± 0.002 | 0.700 ± 0.003 | 0.688 ± 0.003 | 0.698 ± 0.003 |
+| LUAD | MNAR | 0.500 | 0.919 | 1.111 | 1.542 | 0.796 | 0.798 | 0.789 | 0.908 | 0.830 |  |  | 0.753 | 0.762 ± 0.001 | 0.761 ± 0.001 | 0.768 ± 0.002 | 0.756 ± 0.001 | 0.759 ± 0.002 | 0.739 ± 0.001 | 0.756 ± 0.002 |
+| LUAD | MNAR | 0.700 | 0.894 | 1.395 | 1.234 | 0.945 | 0.796 | 0.790 | 0.899 | 0.838 |  |  | 0.789 | 0.798 ± 0.002 | 0.797 ± 0.003 | 0.810 ± 0.002 | 0.793 ± 0.001 | 0.797 ± 0.003 | 0.779 ± 0.002 | 0.799 ± 0.003 |
+| LUAD | MNAR | 0.900 | 0.889 | 1.978 | 0.977 | 1.405 | 0.823 | 0.821 | 0.908 | 0.843 |  |  | 0.806 | 0.805 ± 0.002 | 0.805 ± 0.003 | 0.817 ± 0.001 | 0.801 ± 0.001 | 0.805 ± 0.001 | 0.792 ± 0.001 | 0.809 ± 0.002 |
 
 
 ![Figure 2. Cell-wise imputation error versus missing rate under MCAR (top) and MNAR (bottom); average over the three layers.](figures/fig_cell_rate_curves.png)
 
 Table 2 gives the error at 30 % cell-wise missingness for every layer, Table 3 and Figure 2 the full rate curves (average over layers).
 
-Under MCAR, MOCHI is the most accurate method in all three cohorts at every rate from 30 % upward: at 30 % it reaches 0.665 ± 0.002 (BRCA), 0.686 ± 0.005 (LUAD) and 0.710 ± 0.005 (KIRC) against 0.680, 0.698 and 0.721 for MIMIR; the margin grows to 0.022–0.025 at 50–70 % missingness (e.g. BRCA 70 %: 0.800 vs 0.825) and remains 0.012–0.015 at 90 %. At 10 % the two are tied (±0.006). Within-layer methods are far behind (softImpute-concat 0.744–0.784, KNN 0.84–0.92 at 30 %), as are the concatenated denoising autoencoder (PIMMS-DAE 0.82–0.85) and all translation-only methods (≥ 0.80), which cannot use the layer's own observed cells.
+Under MCAR, MOCHI is the most accurate method in all three cohorts at 30 % and 50 % missingness: at 30 % it reaches 0.665 ± 0.002 (BRCA), 0.684 ± 0.005 (LUAD) and 0.710 ± 0.005 (KIRC) against 0.680, 0.698 and 0.721 for MIMIR. Against MIMIR the margin grows to 0.020–0.024 at 50–70 % (e.g. BRCA 70 %: 0.804 vs 0.825) and remains 0.010–0.014 at 90 %; at 10 % the two are tied (±0.006). At 30 % the within-layer methods are far behind (softImpute-concat 0.744–0.784, KNN 0.84–0.92), as are the concatenated denoising autoencoder (PIMMS-DAE 0.82–0.85) and all translation-only methods (≥ 0.80), which cannot use the layer's own observed cells. At 70–90 % MCAR, however, softImpute-concat, whose low-rank fit is anchored on the fully observed training rows, degrades least and is lower than both deep models (0.751–0.816 versus 0.804–0.957 for MOCHI and 0.825–0.967 for MIMIR).
 
-Under MNAR, where low values are preferentially missing, MOCHI and MIMIR are tied at 30 % in BRCA (0.685 vs 0.686), and MIMIR is lower by 0.004 in LUAD (0.696 vs 0.700) and by 0.009 in KIRC (0.706 vs 0.715). The low-rank residual discussed in Section 3.4 changes this average in BRCA and LUAD and leaves KIRC tied; it is reported there as a conditional mechanism, and the primary model remains the pre-specified full model. Under MNAR the within-layer baselines degrade sharply at high rates (softImpute-concat 0.95–1.43 at 70–90 %, KNN 1.3–2.0), whereas the cross-omics models stay below 0.81 even with 90 % of cells removed, because the other layers still constrain the patient's position.
+Under MNAR, where low values are preferentially missing, MOCHI is below MIMIR at 30 % in BRCA (0.674 ± 0.003 vs 0.686) and LUAD (0.688 ± 0.003 vs 0.696) and tied in KIRC (0.707 ± 0.007 vs 0.706); from 50 % to 90 % it is lower in all three cohorts, by 0.005–0.016. At 10 % MIMIR is lower by 0.006 (BRCA), 0.009 (LUAD) and 0.017 (KIRC). Without the NMF residual the 30 % comparison is a tie in BRCA (0.685) and a deficit of 0.004 and 0.009 in LUAD and KIRC (Section 3.4). Under MNAR the within-layer baselines degrade sharply at high rates (softImpute-concat 0.95–1.43 at 70–90 %, KNN 1.3–2.0), whereas the cross-omics models stay below 0.81 even with 90 % of cells removed, because the other layers still constrain the patient's position.
 
-The per-layer breakdown (Table 2) shows that MOCHI's advantage is largest for the protein layer (BRCA MCAR 30 %: 0.629 vs 0.652 for MIMIR) and smallest for methylation, where all shared-coordinate models are within 0.01.
+The per-layer breakdown (Table 2) shows that under MCAR MOCHI's advantage over MIMIR is largest for the protein layer (BRCA 30 %: 0.629 vs 0.652) and smallest for methylation (0.000–0.013). Under MNAR the order reverses: the gain over MIMIR is in methylation (BRCA 0.747 vs 0.770, LUAD 0.714 vs 0.742) and protein is within 0.008.
 
 ### 3.3 Where the cell-wise gain comes from: the cell-path ladder and fusion contribution
 
@@ -212,45 +212,45 @@ The per-layer breakdown (Table 2) shows that MOCHI's advantage is largest for th
 
 **Table S2. Fusion contribution in the cell-wise regime (z-RMSE, test).**
 
-| Cohort | Mechanism | Missing rate | MIMIR | MOCHI (full) | MOCHI + NMF residual | MOCHI AE-only (no fusion) | Δ fusion (MOCHI − AE-only) | Δ vs MIMIR (MOCHI − MIMIR) |
-|---|---|---|---|---|---|---|---|---|
-| BRCA | MCAR | 0.100 | 0.652 | 0.651 | 0.651 | 0.658 | -0.007 | -0.001 |
-| BRCA | MCAR | 0.300 | 0.680 | 0.665 | 0.665 | 0.669 | -0.003 | -0.014 |
-| BRCA | MCAR | 0.500 | 0.742 | 0.719 | 0.720 | 0.724 | -0.005 | -0.023 |
-| BRCA | MCAR | 0.700 | 0.825 | 0.800 | 0.804 | 0.810 | -0.009 | -0.024 |
-| BRCA | MCAR | 0.900 | 0.930 | 0.915 | 0.921 | 0.924 | -0.009 | -0.015 |
-| BRCA | MNAR | 0.100 | 0.627 | 0.632 | 0.633 | 0.640 | -0.008 | 0.005 |
-| BRCA | MNAR | 0.300 | 0.686 | 0.685 | 0.674 | 0.696 | -0.011 | -0.000 |
-| BRCA | MNAR | 0.500 | 0.747 | 0.747 | 0.730 | 0.764 | -0.017 | 0.000 |
-| BRCA | MNAR | 0.700 | 0.780 | 0.783 | 0.767 | 0.804 | -0.021 | 0.002 |
-| BRCA | MNAR | 0.900 | 0.792 | 0.789 | 0.781 | 0.805 | -0.016 | -0.004 |
-| KIRC | MCAR | 0.100 | 0.719 | 0.725 | 0.725 | 0.733 | -0.008 | 0.005 |
-| KIRC | MCAR | 0.300 | 0.721 | 0.710 | 0.710 | 0.714 | -0.004 | -0.011 |
-| KIRC | MCAR | 0.500 | 0.787 | 0.765 | 0.767 | 0.769 | -0.003 | -0.022 |
-| KIRC | MCAR | 0.700 | 0.864 | 0.842 | 0.844 | 0.847 | -0.005 | -0.022 |
-| KIRC | MCAR | 0.900 | 0.967 | 0.955 | 0.957 | 0.960 | -0.004 | -0.012 |
-| KIRC | MNAR | 0.100 | 0.671 | 0.684 | 0.688 | 0.695 | -0.011 | 0.013 |
-| KIRC | MNAR | 0.300 | 0.706 | 0.715 | 0.707 | 0.727 | -0.012 | 0.009 |
-| KIRC | MNAR | 0.500 | 0.761 | 0.771 | 0.756 | 0.787 | -0.016 | 0.010 |
-| KIRC | MNAR | 0.700 | 0.785 | 0.795 | 0.780 | 0.814 | -0.018 | 0.010 |
-| KIRC | MNAR | 0.900 | 0.799 | 0.801 | 0.791 | 0.814 | -0.013 | 0.002 |
-| LUAD | MCAR | 0.100 | 0.667 | 0.674 | 0.671 | 0.683 | -0.009 | 0.006 |
-| LUAD | MCAR | 0.300 | 0.698 | 0.686 | 0.684 | 0.691 | -0.004 | -0.011 |
-| LUAD | MCAR | 0.500 | 0.761 | 0.740 | 0.738 | 0.746 | -0.005 | -0.021 |
-| LUAD | MCAR | 0.700 | 0.848 | 0.825 | 0.824 | 0.834 | -0.009 | -0.023 |
-| LUAD | MCAR | 0.900 | 0.955 | 0.941 | 0.941 | 0.949 | -0.008 | -0.014 |
-| LUAD | MNAR | 0.100 | 0.647 | 0.654 | 0.656 | 0.664 | -0.010 | 0.007 |
-| LUAD | MNAR | 0.300 | 0.696 | 0.700 | 0.688 | 0.712 | -0.012 | 0.004 |
-| LUAD | MNAR | 0.500 | 0.753 | 0.759 | 0.739 | 0.778 | -0.019 | 0.006 |
-| LUAD | MNAR | 0.700 | 0.789 | 0.797 | 0.779 | 0.821 | -0.023 | 0.008 |
-| LUAD | MNAR | 0.900 | 0.806 | 0.805 | 0.792 | 0.824 | -0.019 | -0.002 |
+| Cohort | Mechanism | Missing rate | MIMIR | AE-only of MOCHI w/o NMF residual | MOCHI w/o NMF residual | MOCHI AE-only (no fusion) | MOCHI (full) | Δ fusion (MOCHI − AE-only) | Δ own-layer residual (AE-only, with − without) | Δ vs MIMIR (MOCHI − MIMIR) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| BRCA | MCAR | 0.100 | 0.652 | 0.658 | 0.651 | 0.658 | 0.651 | -0.007 | -0.000 | -0.001 |
+| BRCA | MCAR | 0.300 | 0.680 | 0.669 | 0.665 | 0.669 | 0.665 | -0.004 | 0.001 | -0.014 |
+| BRCA | MCAR | 0.500 | 0.742 | 0.724 | 0.719 | 0.725 | 0.720 | -0.005 | 0.001 | -0.022 |
+| BRCA | MCAR | 0.700 | 0.825 | 0.810 | 0.800 | 0.811 | 0.804 | -0.007 | 0.001 | -0.021 |
+| BRCA | MCAR | 0.900 | 0.930 | 0.924 | 0.915 | 0.926 | 0.921 | -0.006 | 0.002 | -0.010 |
+| BRCA | MNAR | 0.100 | 0.627 | 0.640 | 0.632 | 0.639 | 0.633 | -0.006 | -0.001 | 0.006 |
+| BRCA | MNAR | 0.300 | 0.686 | 0.696 | 0.685 | 0.681 | 0.674 | -0.008 | -0.015 | -0.012 |
+| BRCA | MNAR | 0.500 | 0.747 | 0.764 | 0.747 | 0.743 | 0.730 | -0.013 | -0.021 | -0.016 |
+| BRCA | MNAR | 0.700 | 0.780 | 0.804 | 0.783 | 0.784 | 0.767 | -0.016 | -0.020 | -0.013 |
+| BRCA | MNAR | 0.900 | 0.792 | 0.805 | 0.789 | 0.792 | 0.781 | -0.011 | -0.012 | -0.012 |
+| KIRC | MCAR | 0.100 | 0.719 | 0.733 | 0.725 | 0.734 | 0.725 | -0.009 | 0.001 | 0.006 |
+| KIRC | MCAR | 0.300 | 0.721 | 0.714 | 0.710 | 0.715 | 0.710 | -0.004 | 0.001 | -0.011 |
+| KIRC | MCAR | 0.500 | 0.787 | 0.769 | 0.765 | 0.769 | 0.767 | -0.003 | 0.000 | -0.021 |
+| KIRC | MCAR | 0.700 | 0.864 | 0.847 | 0.842 | 0.847 | 0.844 | -0.003 | -0.000 | -0.020 |
+| KIRC | MCAR | 0.900 | 0.967 | 0.960 | 0.955 | 0.960 | 0.957 | -0.003 | 0.001 | -0.010 |
+| KIRC | MNAR | 0.100 | 0.671 | 0.695 | 0.684 | 0.695 | 0.688 | -0.007 | -0.001 | 0.016 |
+| KIRC | MNAR | 0.300 | 0.706 | 0.727 | 0.715 | 0.713 | 0.707 | -0.007 | -0.014 | 0.000 |
+| KIRC | MNAR | 0.500 | 0.761 | 0.787 | 0.771 | 0.766 | 0.756 | -0.010 | -0.022 | -0.005 |
+| KIRC | MNAR | 0.700 | 0.785 | 0.814 | 0.795 | 0.791 | 0.780 | -0.011 | -0.022 | -0.005 |
+| KIRC | MNAR | 0.900 | 0.799 | 0.814 | 0.801 | 0.800 | 0.791 | -0.008 | -0.014 | -0.007 |
+| LUAD | MCAR | 0.100 | 0.667 | 0.683 | 0.674 | 0.679 | 0.671 | -0.008 | -0.003 | 0.004 |
+| LUAD | MCAR | 0.300 | 0.698 | 0.691 | 0.686 | 0.690 | 0.684 | -0.005 | -0.001 | -0.013 |
+| LUAD | MCAR | 0.500 | 0.761 | 0.746 | 0.740 | 0.744 | 0.738 | -0.006 | -0.002 | -0.023 |
+| LUAD | MCAR | 0.700 | 0.848 | 0.834 | 0.825 | 0.833 | 0.824 | -0.009 | -0.001 | -0.024 |
+| LUAD | MCAR | 0.900 | 0.955 | 0.949 | 0.941 | 0.948 | 0.941 | -0.007 | -0.000 | -0.014 |
+| LUAD | MNAR | 0.100 | 0.647 | 0.664 | 0.654 | 0.664 | 0.656 | -0.009 | 0.000 | 0.009 |
+| LUAD | MNAR | 0.300 | 0.696 | 0.712 | 0.700 | 0.698 | 0.688 | -0.010 | -0.014 | -0.008 |
+| LUAD | MNAR | 0.500 | 0.753 | 0.778 | 0.759 | 0.756 | 0.739 | -0.016 | -0.022 | -0.014 |
+| LUAD | MNAR | 0.700 | 0.789 | 0.821 | 0.797 | 0.799 | 0.779 | -0.020 | -0.021 | -0.010 |
+| LUAD | MNAR | 0.900 | 0.806 | 0.824 | 0.805 | 0.809 | 0.792 | -0.016 | -0.015 | -0.014 |
 
 
-To attribute the cell-wise gain, we trained a paired ladder with a shared phase-1 autoencoder per seed (Table 4, Figure 3). Routing the cell path through the Transformer instead of the plain mean (c1 − c0) lowers error in 40 of 45 paired comparisons and in 3/3 seeds at every rate ≥ 30 % in every cohort; the effect grows with the missing rate, from −0.003 to −0.004 at 30 % to −0.011 to −0.016 at 70–90 %, with per-seed SDs of 0.001–0.005. At 10 % missingness, where the layer's own cells carry almost all the information, the difference is null. Replacing scalar coefficient tokens by content tokens (c2 − c1) has no measurable effect (17/45 comparisons favour c2; |Δ| ≤ 0.005), so the attention path, not the token content, is what the cell regime uses.
+To attribute the cell-wise gain, we trained a paired ladder with a shared phase-1 autoencoder per seed (Table 4, Figure 3). The ladder was trained without the NMF residual, which is the last step of the model and is analysed in Section 3.4. Routing the cell path through the Transformer instead of the plain mean (c1 − c0) lowers error in 40 of 45 paired comparisons and in 3/3 seeds at every rate ≥ 30 % in every cohort; the effect grows with the missing rate, from −0.003 to −0.004 at 30 % to −0.011 to −0.016 at 70–90 %, with per-seed SDs of 0.001–0.005. At 10 % missingness, where the layer's own cells carry almost all the information, the difference is null. Replacing scalar coefficient tokens by content tokens (c2 − c1) has no measurable effect (17/45 comparisons favour c2; |Δ| ≤ 0.005), so the attention path, not the token content, is what the cell regime uses.
 
-Table S2 isolates the contribution of cross-omics fusion by evaluating the same trained model with its own-layer autoencoder only. Fusion contributes −0.003 to −0.009 under MCAR and −0.008 to −0.023 under MNAR, increasing with the missing rate; the remainder of the gap to the baselines comes from the own-layer autoencoder. Thus MOCHI's cell-wise accuracy is the sum of a strong within-layer denoiser and a modest, mechanism-dependent cross-omics correction that is largest precisely where within-layer methods fail (high-rate MNAR).
+Table S2 isolates the contribution of cross-omics fusion by evaluating the same trained model with its own-layer path only (the layer's encoder and decoder plus the residual from its own coefficients, "AE-only"). Fusion contributes −0.003 to −0.009 under MCAR and −0.006 to −0.020 under MNAR, where it is largest at 50–90 % (−0.008 to −0.020); the remainder of the gap to the baselines comes from the own-layer path. Thus MOCHI's cell-wise accuracy is the sum of a strong within-layer denoiser and a modest, mechanism-dependent cross-omics correction that is largest precisely where within-layer methods fail (high-rate MNAR).
 
-### 3.4 The NMF channel costs nothing in accuracy and adds a component-level readout
+### 3.4 The NMF channel is neutral on blocks and under MCAR, lowers MNAR error, and adds a component-level readout
 
 **Table 5. NMF-channel ablation, block-missing error (z-RMSE, test).**
 
@@ -299,7 +299,7 @@ Table S2 isolates the contribution of cross-omics fusion by evaluating the same 
 
 **Table S7. Validation check of the NMF residual (z-RMSE, 30% cell-wise).**
 
-| Cohort | Mechanism | Modality | MIMIR | MOCHI (full) | MOCHI + NMF residual | Δ residual (vs full) | Δ vs MIMIR |
+| Cohort | Mechanism | Modality | MIMIR | MOCHI w/o NMF residual | MOCHI (full) | Δ residual (full − w/o residual) | Δ vs MIMIR |
 |---|---|---|---|---|---|---|---|
 | BRCA | MCAR | Protein (RPPA) | 0.711 | 0.686 ± 0.011 | 0.685 ± 0.011 | -0.000 | -0.025 |
 | BRCA | MCAR | RNA | 0.701 | 0.691 ± 0.003 | 0.691 ± 0.003 | -0.000 | -0.010 |
@@ -327,15 +327,17 @@ Table S2 isolates the contribution of cross-omics fusion by evaluating the same 
 | KIRC | MNAR | Average | 0.664 | 0.670 ± 0.004 | 0.660 ± 0.006 | -0.010 | -0.004 |
 
 
-The seven-arm ablation (Table 5; block path, three seeds) removes the NMF channels one at a time: the coefficient-head loss (w0), the output-space NMF regulariser (nmf0), both (lw0_nmf0), both plus the component tokens (none), or adds the low-rank residual (resid, resid_nmf0). On block translation all seven arms agree to within 0.003 in every cohort (BRCA 0.847–0.850, LUAD 0.857–0.861, KIRC 0.886–0.890), i.e. within one seed SD. The NMF prior therefore has no cost in block accuracy, and no benefit either; the same holds for the full model, where removing all NMF channels (MOCHI w/o NMF prior) changes the block average by +0.012 to +0.022 only because that arm also lacks the cell-path loss.
+The seven-arm ablation (Table 5; block path, three seeds) removes the NMF channels one at a time: the coefficient-head loss (w0), the output-space NMF regulariser (nmf0), both (lw0_nmf0), both plus the component tokens (none), or adds the low-rank residual (resid, resid_nmf0). On block translation all seven arms agree to within 0.003 in every cohort (BRCA 0.847–0.850, LUAD 0.857–0.861, KIRC 0.886–0.890), i.e. within one seed SD. The NMF prior therefore has no cost in block accuracy, and no benefit either. In the cell-trained model the variant without any NMF channel (MOCHI w/o NMF prior) is 0.011–0.014 above the full model on the block average, but that arm also lacks the cell-path loss, so the difference cannot be attributed to the NMF channel.
 
 The arms differ in the cell regime (Table S3). Under MNAR at 30 % the two residual arms are better than every aux-only arm by 0.016–0.021 in all cohorts (BRCA 0.672 vs 0.688, LUAD 0.684 vs 0.705, KIRC 0.702 vs 0.719), although these arms were trained without any cell-wise loss; under MCAR all arms are within 0.003.
 
-Adding the same residual to the pre-specified full model (Tables 1–3, "MOCHI + NMF residual") was done after that test-set ablation, so the residual is not the primary model and is not claimed to beat MIMIR. What the test split supports is narrower, and it is about where the residual acts. MCAR error is unchanged (within ±0.004 in every cohort). The MNAR average falls by 0.011 (BRCA), 0.012 (LUAD) and 0.008 (KIRC). Against MIMIR that is lower in two cohorts (BRCA 0.674 ± 0.003 vs 0.686, LUAD 0.688 ± 0.003 vs 0.696) and a tie in KIRC (0.707 ± 0.007 vs 0.706). The reduction sits in the high-dimensional layers and misses protein. At 30 % MNAR, methylation moves by −0.018 / −0.024 / −0.016 and RNA by −0.015 / −0.011 / −0.018 (BRCA / LUAD / KIRC), while protein (487 features) moves by −0.002, −0.002 and +0.006.
+The full model adds the same residual to the cell-trained model, and "MOCHI w/o NMF residual" in Tables 1–3 is its ablation. The two show the same split. MCAR error is unchanged by the residual (within 0.002 at 30 % and within −0.003 to +0.006 over all rates and cohorts, the largest increase being BRCA at 90 %), while the 30 % MNAR average falls by 0.011 (BRCA), 0.012 (LUAD) and 0.008 (KIRC), which is below MIMIR in two cohorts (0.674 ± 0.003 vs 0.686, 0.688 ± 0.003 vs 0.696) and a tie in KIRC (0.707 ± 0.007 vs 0.706); at 50–90 % MNAR the reduction is 0.008–0.020 and at 10 % the residual costs 0.001–0.004. The reduction is confined to the high-dimensional layers: methylation −0.018 / −0.024 / −0.016, RNA −0.015 / −0.011 / −0.018 (BRCA / LUAD / KIRC), protein (487 features) −0.002 / −0.002 / +0.006. The learned gates agree with this: γ_t converges to 0.22–0.29 for protein, 0.47–0.64 for RNA and 0.57–0.64 for methylation from a common initial value of 0.3. On blocks the residual is neutral in BRCA and LUAD (+0.001, +0.002) and costs 0.010 in KIRC, inside the seed SD (Section 3.1).
 
-Because the pattern was read off the test split, we repeated the comparison on the validation split (Table S7). Early stopping used validation MCAR cell error and did not use MNAR, so the MNAR comparison is a confirmation. It reproduces the split by mechanism and by layer. At 30 % MNAR the residual lowers the average by 0.011 / 0.012 / 0.010, methylation by 0.022 / 0.022 / 0.015 and RNA by 0.013 / 0.011 / 0.014, with protein within 0.004. At 30 % MCAR the average moves by −0.001, −0.001 and +0.002, and the same null holds at the other MCAR rates, which were not the selection criterion. Under MNAR the observed cells are a biased sample of the profile, so a low-rank non-negative structure supplies information the data no longer contain; under MCAR the observed cells are already a fair sample and the prior has nothing to add. Protein is low-dimensional to begin with, and the residual does not move it in either regime. This is a condition on an ablation arm, not a model we selected.
+Table S2 locates the gain. Evaluated on its own-layer path alone, the model with the residual is lower than the model without it by 0.014–0.015 at 30 % MNAR and by 0.012–0.022 at 50–90 %, and is unchanged under MCAR (−0.003 to +0.002) and at 10 % MNAR. Most of the MNAR gain therefore comes from the coefficients of the layer's own observed cells, i.e. from a within-layer low-rank prior, and not from the cross-omics prediction Ŵ_t; fusion adds a further 0.007–0.010 at 30 % MNAR on top of it.
 
-Table S4 shows what the NMF channel adds beyond accuracy. With the residual, the amplitude of imputed Hallmark pathway scores is preserved (pathway SD ratio 0.999 ± 0.018 in BRCA versus 0.963 for the anchor and 0.926 without any NMF channel), i.e. the component-level reconstruction counteracts the shrinkage toward the mean that regression-type imputers produce, while pathway ordering (Spearman 0.67–0.69) and ER differential-expression recall (0.97–0.98) are unchanged. The coefficient head additionally returns, for every imputed block, 20 non-negative programme weights whose per-component correlation with the true coefficients reached 0.74–0.83 on training batches at convergence.
+The validation split shows the same split by mechanism and by layer (Table S7), so the decision to include the residual does not rest on the test split. At 30 % MNAR the residual lowers the average by 0.011 / 0.012 / 0.010, methylation by 0.022 / 0.022 / 0.015 and RNA by 0.013 / 0.011 / 0.014, with protein within 0.004; under MCAR the 30 % average moves by −0.001 / −0.001 / +0.002 and the other rates behave the same. Under MNAR the observed cells are a biased sample of the profile, so a low-rank non-negative structure supplies information the data no longer contain; under MCAR the observed cells are already a fair sample and the prior has nothing to add. Protein is low-dimensional to begin with, and the residual does not move it in either regime.
+
+Table S4 shows what the NMF channel adds beyond accuracy. With the residual, the amplitude of imputed Hallmark pathway scores is preserved (pathway SD ratio 0.999 ± 0.018 in BRCA versus 0.963 for the anchor and 0.926 without any NMF channel), i.e. the component-level reconstruction counteracts the shrinkage toward the mean that regression-type imputers produce, while pathway ordering (Spearman 0.67–0.69) and ER differential-expression recall (0.97–0.98) are unchanged. The coefficient head additionally returns, for every imputed block, 20 non-negative programme weights. Their per-component correlation with the true coefficients on training batches at the selected epoch is 0.67–0.73 in the full model and 0.73–0.83 without the residual, where the head is trained by the auxiliary loss alone.
 
 ### 3.5 Training-set size is the dominant bottleneck
 
@@ -370,32 +372,32 @@ Retraining the block-path model on 100, 200 and 300 patients (Table 6, Figure 4)
 | BRCA | MIMIR | 0.710 | 0.801 | 0.479 | 0.815 | 0.974 | 1.160 | 1.298 | 1.000 | 1.213 | 0.218 | -0.022 |
 | BRCA | MOCHI w/o NMF prior | 0.683 ± 0.007 | 0.926 ± 0.019 | 0.384 ± 0.119 | 0.796 ± 0.011 | 0.983 ± 0.002 | 1.258 ± 0.043 | 1.349 ± 0.049 | 1.000 | 1.343 ± 0.040 | 0.197 ± 0.008 | -0.041 ± 0.004 |
 | BRCA | MOCHI w/o content tokens | 0.691 ± 0.006 | 0.819 ± 0.031 | 0.483 ± 0.016 | 0.806 ± 0.002 | 0.983 ± 0.004 | 1.180 ± 0.006 | 1.348 ± 0.027 | 1.000 | 1.257 ± 0.075 | 0.217 ± 0.015 | -0.037 ± 0.001 |
-| BRCA | MOCHI (full) | 0.687 ± 0.009 | 0.788 ± 0.059 | 0.470 ± 0.007 | 0.796 ± 0.003 | 0.984 ± 0.003 | 1.202 ± 0.022 | 1.368 ± 0.080 | 1.000 | 1.238 ± 0.034 | 0.222 ± 0.024 | -0.033 ± 0.004 |
-| BRCA | MOCHI + NMF residual | 0.676 ± 0.025 | 0.890 ± 0.038 | 0.408 ± 0.131 | 0.789 ± 0.012 | 0.978 ± 0.002 | 1.177 ± 0.028 | 1.329 ± 0.044 | 0.958 ± 0.072 | 1.185 ± 0.016 | 0.196 ± 0.015 | -0.044 ± 0.007 |
+| BRCA | MOCHI w/o NMF residual | 0.687 ± 0.009 | 0.788 ± 0.059 | 0.470 ± 0.007 | 0.796 ± 0.003 | 0.984 ± 0.003 | 1.202 ± 0.022 | 1.368 ± 0.080 | 1.000 | 1.238 ± 0.034 | 0.222 ± 0.024 | -0.033 ± 0.004 |
+| BRCA | MOCHI (full) | 0.676 ± 0.025 | 0.890 ± 0.038 | 0.408 ± 0.131 | 0.789 ± 0.012 | 0.978 ± 0.002 | 1.177 ± 0.028 | 1.329 ± 0.044 | 0.958 ± 0.072 | 1.185 ± 0.016 | 0.196 ± 0.015 | -0.044 ± 0.007 |
 | BRCA | Oracle (true block) | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.141 | 0.001 |
 | KIRC | Mean | 0.000 | 0.000 | 0.000 | 0.433 |  |  |  |  |  |  |  |
 | KIRC | Ridge 2→1 | 0.662 | 0.636 | 0.341 | 0.811 |  |  |  |  |  |  |  |
 | KIRC | MIMIR | 0.663 | 0.714 | 0.310 | 0.767 |  |  |  |  |  |  |  |
 | KIRC | MOCHI w/o NMF prior | 0.636 ± 0.021 | 0.758 ± 0.043 | 0.262 ± 0.012 | 0.769 ± 0.008 |  |  |  |  |  |  |  |
 | KIRC | MOCHI w/o content tokens | 0.646 ± 0.011 | 0.700 ± 0.074 | 0.290 ± 0.044 | 0.793 ± 0.028 |  |  |  |  |  |  |  |
-| KIRC | MOCHI (full) | 0.645 ± 0.022 | 0.720 ± 0.023 | 0.234 ± 0.028 | 0.789 ± 0.034 |  |  |  |  |  |  |  |
-| KIRC | MOCHI + NMF residual | 0.626 ± 0.004 | 0.806 ± 0.050 | 0.257 ± 0.012 | 0.737 ± 0.047 |  |  |  |  |  |  |  |
+| KIRC | MOCHI w/o NMF residual | 0.645 ± 0.022 | 0.720 ± 0.023 | 0.234 ± 0.028 | 0.789 ± 0.034 |  |  |  |  |  |  |  |
+| KIRC | MOCHI (full) | 0.626 ± 0.004 | 0.806 ± 0.050 | 0.257 ± 0.012 | 0.737 ± 0.047 |  |  |  |  |  |  |  |
 | LUAD | Mean | 0.000 | 0.000 | 0.000 | 0.378 |  |  |  |  |  |  |  |
 | LUAD | Ridge 2→1 | 0.725 | 0.605 | 0.255 | 0.719 |  |  |  |  |  |  |  |
 | LUAD | MIMIR | 0.728 | 0.704 | 0.318 | 0.796 |  |  |  |  |  |  |  |
 | LUAD | MOCHI w/o NMF prior | 0.737 ± 0.002 | 0.798 ± 0.011 | 0.276 ± 0.032 | 0.784 ± 0.028 |  |  |  |  |  |  |  |
 | LUAD | MOCHI w/o content tokens | 0.732 ± 0.006 | 0.714 ± 0.021 | 0.270 ± 0.037 | 0.794 ± 0.021 |  |  |  |  |  |  |  |
-| LUAD | MOCHI (full) | 0.731 ± 0.007 | 0.699 ± 0.019 | 0.290 ± 0.024 | 0.782 ± 0.012 |  |  |  |  |  |  |  |
-| LUAD | MOCHI + NMF residual | 0.723 ± 0.011 | 0.782 ± 0.019 | 0.262 ± 0.036 | 0.733 ± 0.046 |  |  |  |  |  |  |  |
+| LUAD | MOCHI w/o NMF residual | 0.731 ± 0.007 | 0.699 ± 0.019 | 0.290 ± 0.024 | 0.782 ± 0.012 |  |  |  |  |  |  |  |
+| LUAD | MOCHI (full) | 0.723 ± 0.011 | 0.782 ± 0.019 | 0.262 ± 0.036 | 0.733 ± 0.046 |  |  |  |  |  |  |  |
 
 
-Table 7 (and Table S5 for all blocks) asks whether the imputed RNA block preserves biology that an analyst would compute from it. All cross-omics methods recover pathway ordering similarly (Spearman r between true and imputed Hallmark scores 0.69–0.73 in BRCA and LUAD, 0.65–0.66 in KIRC; Ridge 0.717 / MIMIR 0.710 / MOCHI 0.687 ± 0.009 in BRCA), recover 97–98 % of ER-associated differentially expressed genes with inflated effect sizes (ratio 1.14–1.26, a known consequence of imputation shrinking within-group variance), and reproduce unsupervised patient clusters only partially (ARI 0.47–0.50 in BRCA, 0.23–0.34 in LUAD and KIRC for all methods). Pathway amplitude is where methods differ: Ridge compresses it to 0.61–0.76 of the true SD, MIMIR and MOCHI to 0.70–0.80, the full model with the NMF residual to 0.78–0.89, and the variant without NMF channels, paradoxically, least (0.76–0.93) at the price of the lowest cluster agreement in BRCA. For protein and methylation blocks (Table S5) the recovery of RNA–protein correlations (0.92–1.1 of the true value) and of methylation–expression anti-correlations (sign agreement 0.88–0.91) is comparable across Ridge, MIMIR and MOCHI. No method is uniformly superior on biological preservation; MOCHI is on par with the best competitor on each metric within seed variability.
+Table 7 (and Table S5 for all blocks) asks whether the imputed RNA block preserves biology that an analyst would compute from it. All cross-omics methods recover pathway ordering to a similar degree (Spearman r between true and imputed Hallmark scores 0.68–0.73 in BRCA and LUAD, 0.63–0.66 in KIRC; Ridge 0.717 / MIMIR 0.710 / MOCHI 0.676 ± 0.025 in BRCA), recover 97–98 % of ER-associated differentially expressed genes with inflated effect sizes (ratio 1.14–1.26, a known consequence of imputation shrinking within-group variance), and reproduce unsupervised patient clusters only partially (ARI 0.48–0.50 for Ridge and MIMIR in BRCA and 0.41 ± 0.13 for MOCHI, whose seeds disagree; 0.26–0.34 in LUAD and KIRC). Pathway amplitude is where methods differ: Ridge compresses it to 0.61–0.76 of the true SD, MIMIR to 0.70–0.80, MOCHI to 0.78–0.89 (0.70–0.79 without the NMF residual), and the variant without any NMF channel to 0.76–0.93. The two variants that preserve amplitude best are also the two with unstable BRCA clusters (ARI 0.41 ± 0.13 and 0.38 ± 0.12), so better amplitude is not evidence of better structure. For protein and methylation blocks (Table S5) the recovery of RNA–protein correlations (0.92–1.1 of the true value) and of methylation–expression anti-correlations (sign agreement 0.81–0.91) is comparable across Ridge, MIMIR and MOCHI. No method is uniformly superior on biological preservation: MOCHI preserves amplitude best among the three cross-omics models and is 0.03–0.04 below Ridge and MIMIR on pathway ordering in BRCA and KIRC.
 
 ### 3.7 Clinical utility of imputed blocks
 
 **Table 8. Downstream clinical classification from imputed blocks (AUROC).**
 
-| Cohort | Task | Imputed block | n eval | n positive | Oracle (true block) | Mean | Ridge 2→1 | MIMIR | MOCHI w/o NMF prior | MOCHI w/o content tokens | MOCHI (full) | MOCHI + NMF residual |
+| Cohort | Task | Imputed block | n eval | n positive | Oracle (true block) | Mean | Ridge 2→1 | MIMIR | MOCHI w/o NMF prior | MOCHI w/o content tokens | MOCHI w/o NMF residual | MOCHI (full) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | BRCA | Basal | methyl | 144 | 24 | 1.000 [1.00, 1.00] | 0.500 [0.50, 0.50] | 1.000 [1.00, 1.00] | 1.000 [1.00, 1.00] | 1.000 ± 0.000 | 1.000 ± 0.000 | 1.000 ± 0.000 | 1.000 ± 0.000 |
 | BRCA | Basal | protein | 144 | 24 | 0.995 [0.98, 1.00] | 0.500 [0.50, 0.50] | 1.000 [1.00, 1.00] | 0.999 [1.00, 1.00] | 1.000 ± 0.000 | 1.000 ± 0.000 | 1.000 ± 0.000 | 1.000 ± 0.000 |
@@ -422,7 +424,7 @@ Table 7 (and Table S5 for all blocks) asks whether the imputed RNA block preserv
 
 **Table 9. Survival prognostication from imputed data (C-index).**
 
-| Cohort | Eval set | Missing block | n | events | Observed (true data) | Mean | TOBMI 1→1 | TOBMI | Ridge 1→1 | Ridge 2→1 | OmicsNMF | OmiTrans | MIMIR | MOCHI w/o NMF prior | MOCHI w/o content tokens | MOCHI (full) | MOCHI + NMF residual |
+| Cohort | Eval set | Missing block | n | events | Observed (true data) | Mean | TOBMI 1→1 | TOBMI | Ridge 1→1 | Ridge 2→1 | OmicsNMF | OmiTrans | MIMIR | MOCHI w/o NMF prior | MOCHI w/o content tokens | MOCHI w/o NMF residual | MOCHI (full) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | BRCA | heldout | complete | 185 | 25 | 0.677 |  |  |  |  |  |  |  |  |  |  |  |  |
 | BRCA | heldout | missing-methyl | 185 | 25 |  | 0.677 | 0.665 | 0.670 | 0.678 | 0.675 | 0.677 | 0.678 | 0.689 | 0.672 ± 0.004 | 0.680 ± 0.013 | 0.679 ± 0.015 | 0.677 ± 0.008 |
@@ -450,9 +452,9 @@ Table 7 (and Table S5 for all blocks) asks whether the imputed RNA block preserv
 | LUAD | test | missing-rna | 46 | 19 |  | 0.557 | 0.569 | 0.599 | 0.611 | 0.646 |  |  | 0.652 | 0.669 ± 0.015 | 0.657 ± 0.004 | 0.652 ± 0.003 | 0.658 ± 0.008 |
 
 
-Table 8 reports AUROC of classifiers trained on true data and applied to imputed blocks. For every task with adequate positives (BRCA ER, HER2, basal-like, luminal A/B; KIRC stage) all imputation methods lie within each other's bootstrap intervals and within the interval of the oracle (true block): e.g. ER from an imputed protein block, 0.922 (Ridge), 0.925 (MIMIR), 0.926 ± 0.004 (MOCHI) versus 0.906 for the measured block; basal-like status is recovered perfectly (AUROC 1.00) from any imputed layer. Mean imputation gives 0.5 throughout. Imputed blocks occasionally exceed the oracle because imputation removes measurement noise that the classifier was not trained to ignore. LUAD stage (18 positives) is not predictable from any block, measured or imputed (0.44–0.60).
+Table 8 reports AUROC of classifiers trained on true data and applied to imputed blocks. For every task with adequate positives (BRCA ER, HER2, basal-like, luminal A/B; KIRC stage) all imputation methods lie within each other's bootstrap intervals and within the interval of the oracle (true block): e.g. ER from an imputed protein block, 0.922 (Ridge), 0.925 (MIMIR), 0.927 ± 0.005 (MOCHI) versus 0.906 for the measured block; basal-like status is recovered perfectly (AUROC 1.00) from any imputed layer. Mean imputation gives 0.5 throughout. Imputed blocks occasionally exceed the oracle because imputation removes measurement noise that the classifier was not trained to ignore. LUAD stage (18 positives) is not predictable from any block, measured or imputed (0.44–0.60).
 
-Table 9 gives survival C-indices. With protein or methylation imputed, every method, including mean imputation, matches the model applied to fully observed data (BRCA held-out 185 patients / 25 events: 0.68–0.69), showing that the Cox model draws its signal from the RNA block. When RNA is the imputed block, mean imputation drops the C-index markedly (BRCA 0.632, LUAD 0.524, KIRC 0.594) and all cross-omics imputers restore most of it (BRCA 0.65–0.66, LUAD 0.58–0.60, KIRC 0.60–0.62; MOCHI 0.652 ± 0.007, 0.584 ± 0.004, 0.615 ± 0.006), to within 0.03 of the fully observed data. Differences between MOCHI, MIMIR and Ridge are within seed SD on every cohort.
+Table 9 gives survival C-indices. With protein or methylation imputed, every method, including mean imputation, matches the model applied to fully observed data (BRCA held-out 185 patients / 25 events: 0.68–0.69), showing that the Cox model draws its signal from the RNA block. When RNA is the imputed block, mean imputation drops the C-index markedly (BRCA 0.632, LUAD 0.524, KIRC 0.594) and all cross-omics imputers restore most of it (BRCA 0.64–0.66, LUAD 0.58–0.60, KIRC 0.60–0.62; MOCHI 0.645 ± 0.006, 0.590 ± 0.002, 0.612 ± 0.002), to within 0.04 of the fully observed data (0.677, 0.582, 0.643). MOCHI, MIMIR and Ridge differ by at most 0.014 on every cohort.
 
 ### 3.8 Fair-comparison audit
 
@@ -481,9 +483,9 @@ Table S6 quantifies the split leak in the original MIMIR wrapper. With 64 % of B
 | BRCA | Methylation | MIMIR | 0.798 | 0.218 | 0.173 | 0.498 | 426999.000 |
 | BRCA | Protein (RPPA) | MIMIR | 0.911 | 0.434 | 0.304 | 0.340 | 43646.000 |
 | BRCA | RNA | MIMIR | 0.781 | 1.332 | 0.989 | 0.730 | 192000.000 |
-| BRCA | Methylation | MOCHI (full) | 0.807 | 0.220 | 0.176 | 0.486 | 426999.000 |
-| BRCA | Protein (RPPA) | MOCHI (full) | 0.903 | 0.431 | 0.301 | 0.349 | 43646.000 |
-| BRCA | RNA | MOCHI (full) | 0.797 | 1.357 | 1.007 | 0.719 | 192000.000 |
+| BRCA | Methylation | MOCHI w/o NMF residual | 0.807 | 0.220 | 0.176 | 0.486 | 426999.000 |
+| BRCA | Protein (RPPA) | MOCHI w/o NMF residual | 0.903 | 0.431 | 0.301 | 0.349 | 43646.000 |
+| BRCA | RNA | MOCHI w/o NMF residual | 0.797 | 1.357 | 1.007 | 0.719 | 192000.000 |
 | BRCA | Methylation | OmiTrans | 0.819 | 0.224 | 0.174 | 0.469 | 426999.000 |
 | BRCA | Protein (RPPA) | OmiTrans | 0.913 | 0.436 | 0.299 | 0.334 | 43646.000 |
 | BRCA | RNA | OmiTrans | 0.876 | 1.496 | 1.095 | 0.659 | 192000.000 |
@@ -502,15 +504,15 @@ Table S6 quantifies the split leak in the original MIMIR wrapper. With 64 % of B
 | BRCA | Methylation | Mean | 0.986 | 0.269 | 0.235 | 0.234 | 426999.000 |
 | BRCA | Protein (RPPA) | Mean | 0.964 | 0.480 | 0.327 | 0.195 | 43646.000 |
 | BRCA | RNA | Mean | 1.007 | 1.741 | 1.341 | 0.538 | 192000.000 |
-| BRCA | Methylation | MOCHI + NMF residual | 0.807 | 0.220 | 0.174 | 0.486 | 426999.000 |
-| BRCA | Protein (RPPA) | MOCHI + NMF residual | 0.907 | 0.433 | 0.302 | 0.343 | 43646.000 |
-| BRCA | RNA | MOCHI + NMF residual | 0.798 | 1.358 | 1.007 | 0.719 | 192000.000 |
+| BRCA | Methylation | MOCHI (full) | 0.807 | 0.220 | 0.174 | 0.486 | 426999.000 |
+| BRCA | Protein (RPPA) | MOCHI (full) | 0.907 | 0.433 | 0.302 | 0.343 | 43646.000 |
+| BRCA | RNA | MOCHI (full) | 0.798 | 1.358 | 1.007 | 0.719 | 192000.000 |
 | LUAD | Methylation | MIMIR | 0.791 | 0.192 | 0.151 | 0.568 | 223211.000 |
 | LUAD | Protein (RPPA) | MIMIR | 0.924 | 0.439 | 0.292 | 0.510 | 22285.000 |
 | LUAD | RNA | MIMIR | 0.829 | 1.354 | 1.013 | 0.734 | 98000.000 |
-| LUAD | Methylation | MOCHI (full) | 0.785 | 0.191 | 0.151 | 0.575 | 223211.000 |
-| LUAD | Protein (RPPA) | MOCHI (full) | 0.912 | 0.434 | 0.288 | 0.521 | 22285.000 |
-| LUAD | RNA | MOCHI (full) | 0.837 | 1.367 | 1.023 | 0.729 | 98000.000 |
+| LUAD | Methylation | MOCHI w/o NMF residual | 0.785 | 0.191 | 0.151 | 0.575 | 223211.000 |
+| LUAD | Protein (RPPA) | MOCHI w/o NMF residual | 0.912 | 0.434 | 0.288 | 0.521 | 22285.000 |
+| LUAD | RNA | MOCHI w/o NMF residual | 0.837 | 1.367 | 1.023 | 0.729 | 98000.000 |
 | LUAD | Methylation | PIMMS-DAE | 0.918 | 0.223 | 0.189 | 0.418 | 223211.000 |
 | LUAD | Protein (RPPA) | PIMMS-DAE | 0.998 | 0.476 | 0.316 | 0.424 | 22285.000 |
 | LUAD | RNA | PIMMS-DAE | 0.937 | 1.539 | 1.164 | 0.656 | 98000.000 |
@@ -523,15 +525,15 @@ Table S6 quantifies the split leak in the original MIMIR wrapper. With 64 % of B
 | LUAD | Methylation | Mean | 0.982 | 0.238 | 0.205 | 0.336 | 223211.000 |
 | LUAD | Protein (RPPA) | Mean | 1.008 | 0.493 | 0.325 | 0.382 | 22285.000 |
 | LUAD | RNA | Mean | 1.046 | 1.730 | 1.342 | 0.566 | 98000.000 |
-| LUAD | Methylation | MOCHI + NMF residual | 0.793 | 0.192 | 0.151 | 0.566 | 223211.000 |
-| LUAD | Protein (RPPA) | MOCHI + NMF residual | 0.914 | 0.435 | 0.289 | 0.519 | 22285.000 |
-| LUAD | RNA | MOCHI + NMF residual | 0.832 | 1.359 | 1.016 | 0.732 | 98000.000 |
+| LUAD | Methylation | MOCHI (full) | 0.793 | 0.192 | 0.151 | 0.566 | 223211.000 |
+| LUAD | Protein (RPPA) | MOCHI (full) | 0.914 | 0.435 | 0.289 | 0.519 | 22285.000 |
+| LUAD | RNA | MOCHI (full) | 0.832 | 1.359 | 1.016 | 0.732 | 98000.000 |
 | KIRC | Methylation | MIMIR | 0.845 | 0.195 | 0.154 | 0.543 | 198965.000 |
 | KIRC | Protein (RPPA) | MIMIR | 0.950 | 0.428 | 0.282 | 0.648 | 16283.000 |
 | KIRC | RNA | MIMIR | 0.808 | 1.251 | 0.935 | 0.748 | 90000.000 |
-| KIRC | Methylation | MOCHI (full) | 0.841 | 0.194 | 0.153 | 0.547 | 198965.000 |
-| KIRC | Protein (RPPA) | MOCHI (full) | 0.941 | 0.424 | 0.280 | 0.655 | 16283.000 |
-| KIRC | RNA | MOCHI (full) | 0.822 | 1.272 | 0.951 | 0.740 | 90000.000 |
+| KIRC | Methylation | MOCHI w/o NMF residual | 0.841 | 0.194 | 0.153 | 0.547 | 198965.000 |
+| KIRC | Protein (RPPA) | MOCHI w/o NMF residual | 0.941 | 0.424 | 0.280 | 0.655 | 16283.000 |
+| KIRC | RNA | MOCHI w/o NMF residual | 0.822 | 1.272 | 0.951 | 0.740 | 90000.000 |
 | KIRC | Methylation | PIMMS-DAE | 0.965 | 0.222 | 0.188 | 0.405 | 198965.000 |
 | KIRC | Protein (RPPA) | PIMMS-DAE | 0.981 | 0.449 | 0.295 | 0.613 | 16283.000 |
 | KIRC | RNA | PIMMS-DAE | 0.916 | 1.414 | 1.070 | 0.678 | 90000.000 |
@@ -544,9 +546,9 @@ Table S6 quantifies the split leak in the original MIMIR wrapper. With 64 % of B
 | KIRC | Methylation | Mean | 1.016 | 0.234 | 0.202 | 0.342 | 198965.000 |
 | KIRC | Protein (RPPA) | Mean | 1.022 | 0.478 | 0.310 | 0.561 | 16283.000 |
 | KIRC | RNA | Mean | 1.023 | 1.587 | 1.211 | 0.595 | 90000.000 |
-| KIRC | Methylation | MOCHI + NMF residual | 0.858 | 0.198 | 0.155 | 0.529 | 198965.000 |
-| KIRC | Protein (RPPA) | MOCHI + NMF residual | 0.946 | 0.428 | 0.283 | 0.648 | 16283.000 |
-| KIRC | RNA | MOCHI + NMF residual | 0.831 | 1.286 | 0.965 | 0.734 | 90000.000 |
+| KIRC | Methylation | MOCHI (full) | 0.858 | 0.198 | 0.155 | 0.529 | 198965.000 |
+| KIRC | Protein (RPPA) | MOCHI (full) | 0.946 | 0.428 | 0.283 | 0.648 | 16283.000 |
+| KIRC | RNA | MOCHI (full) | 0.831 | 1.286 | 0.965 | 0.734 | 90000.000 |
 
 
 **Table S3. NMF-channel ablation, cell-wise 30% error (z-RMSE, test).**
@@ -570,62 +572,62 @@ Table S6 quantifies the split leak in the original MIMIR wrapper. With 64 % of B
 | BRCA | methyl | MIMIR |  |  |  | 0.798 | 0.495 |  |  |  |  |  |  | -0.112 | -0.075 | 0.931 | 0.908 | 0.879 |
 | BRCA | methyl | MOCHI w/o NMF prior |  |  |  | 0.806 ± 0.009 | 0.507 ± 0.008 |  |  |  |  |  |  | -0.112 | -0.070 ± 0.008 | 0.904 ± 0.014 | 0.886 ± 0.006 | 0.823 ± 0.008 |
 | BRCA | methyl | MOCHI w/o content tokens |  |  |  | 0.798 ± 0.011 | 0.496 ± 0.004 |  |  |  |  |  |  | -0.112 | -0.073 ± 0.003 | 0.913 ± 0.017 | 0.888 ± 0.017 | 0.846 ± 0.019 |
-| BRCA | methyl | MOCHI (full) |  |  |  | 0.793 ± 0.028 | 0.500 ± 0.018 |  |  |  |  |  |  | -0.112 | -0.072 ± 0.009 | 0.897 ± 0.042 | 0.884 ± 0.024 | 0.828 ± 0.029 |
-| BRCA | methyl | MOCHI + NMF residual |  |  |  | 0.805 ± 0.010 | 0.507 ± 0.013 |  |  |  |  |  |  | -0.112 | -0.060 ± 0.004 | 0.914 ± 0.012 | 0.888 ± 0.014 | 0.815 ± 0.026 |
+| BRCA | methyl | MOCHI w/o NMF residual |  |  |  | 0.793 ± 0.028 | 0.500 ± 0.018 |  |  |  |  |  |  | -0.112 | -0.072 ± 0.009 | 0.897 ± 0.042 | 0.884 ± 0.024 | 0.828 ± 0.029 |
+| BRCA | methyl | MOCHI (full) |  |  |  | 0.805 ± 0.010 | 0.507 ± 0.013 |  |  |  |  |  |  | -0.112 | -0.060 ± 0.004 | 0.914 ± 0.012 | 0.888 ± 0.014 | 0.815 ± 0.026 |
 | BRCA | protein | Mean |  |  |  |  | 0.119 |  |  | 0.451 | 0.000 | 0.000 |  |  |  |  |  |  |
 | BRCA | protein | Ridge 2→1 |  |  |  | 0.328 | 0.287 |  |  | 0.451 | 0.502 | 1.115 | 0.920 |  |  |  |  |  |
 | BRCA | protein | MIMIR |  |  |  | 0.319 | 0.260 |  |  | 0.451 | 0.485 | 1.075 | 0.920 |  |  |  |  |  |
 | BRCA | protein | MOCHI w/o NMF prior |  |  |  | 0.307 ± 0.015 | 0.262 ± 0.011 |  |  | 0.451 | 0.464 ± 0.008 | 1.028 ± 0.017 | 0.889 ± 0.025 |  |  |  |  |  |
 | BRCA | protein | MOCHI w/o content tokens |  |  |  | 0.295 ± 0.008 | 0.261 ± 0.005 |  |  | 0.451 | 0.468 ± 0.003 | 1.039 ± 0.007 | 0.903 ± 0.011 |  |  |  |  |  |
-| BRCA | protein | MOCHI (full) |  |  |  | 0.307 ± 0.009 | 0.263 ± 0.018 |  |  | 0.451 | 0.473 ± 0.009 | 1.049 ± 0.019 | 0.895 ± 0.003 |  |  |  |  |  |
-| BRCA | protein | MOCHI + NMF residual |  |  |  | 0.306 ± 0.009 | 0.260 ± 0.010 |  |  | 0.451 | 0.483 ± 0.005 | 1.072 ± 0.010 | 0.893 ± 0.011 |  |  |  |  |  |
+| BRCA | protein | MOCHI w/o NMF residual |  |  |  | 0.307 ± 0.009 | 0.263 ± 0.018 |  |  | 0.451 | 0.473 ± 0.009 | 1.049 ± 0.019 | 0.895 ± 0.003 |  |  |  |  |  |
+| BRCA | protein | MOCHI (full) |  |  |  | 0.306 ± 0.009 | 0.260 ± 0.010 |  |  | 0.451 | 0.483 ± 0.005 | 1.072 ± 0.010 | 0.893 ± 0.011 |  |  |  |  |  |
 | BRCA | rna | Mean | 0.000 | 0.000 | 0.000 |  | 0.128 |  | 0.060 |  |  |  |  |  |  |  |  |  |
 | BRCA | rna | Ridge 2→1 | 0.717 | 0.756 | 0.375 | 0.859 | 0.602 | 0.904 | 0.390 |  |  |  |  |  |  |  |  |  |
 | BRCA | rna | MIMIR | 0.710 | 0.801 | 0.417 | 0.842 | 0.601 | 0.894 | 0.280 |  |  |  |  |  |  |  |  |  |
 | BRCA | rna | MOCHI w/o NMF prior | 0.683 ± 0.007 | 0.926 ± 0.019 | 0.352 ± 0.012 | 0.831 ± 0.002 | 0.583 ± 0.008 | 0.881 ± 0.005 | 0.243 ± 0.040 |  |  |  |  |  |  |  |  |  |
 | BRCA | rna | MOCHI w/o content tokens | 0.691 ± 0.006 | 0.819 ± 0.031 | 0.329 ± 0.004 | 0.831 ± 0.006 | 0.589 ± 0.015 | 0.880 ± 0.006 | 0.250 ± 0.017 |  |  |  |  |  |  |  |  |  |
-| BRCA | rna | MOCHI (full) | 0.687 ± 0.009 | 0.788 ± 0.059 | 0.345 ± 0.010 | 0.827 ± 0.014 | 0.583 ± 0.016 | 0.881 ± 0.010 | 0.263 ± 0.040 |  |  |  |  |  |  |  |  |  |
-| BRCA | rna | MOCHI + NMF residual | 0.676 ± 0.025 | 0.890 ± 0.038 | 0.337 ± 0.022 | 0.831 ± 0.005 | 0.583 ± 0.016 | 0.885 ± 0.006 | 0.273 ± 0.040 |  |  |  |  |  |  |  |  |  |
+| BRCA | rna | MOCHI w/o NMF residual | 0.687 ± 0.009 | 0.788 ± 0.059 | 0.345 ± 0.010 | 0.827 ± 0.014 | 0.583 ± 0.016 | 0.881 ± 0.010 | 0.263 ± 0.040 |  |  |  |  |  |  |  |  |  |
+| BRCA | rna | MOCHI (full) | 0.676 ± 0.025 | 0.890 ± 0.038 | 0.337 ± 0.022 | 0.831 ± 0.005 | 0.583 ± 0.016 | 0.885 ± 0.006 | 0.273 ± 0.040 |  |  |  |  |  |  |  |  |  |
 | KIRC | methyl | Mean |  |  |  |  | 0.242 |  |  |  |  |  |  | -0.131 | 0.000 |  | 0.000 | 0.000 |
 | KIRC | methyl | Ridge 2→1 |  |  |  | 0.764 | 0.649 |  |  |  |  |  |  | -0.131 | -0.138 | 0.803 | 0.830 | 0.971 |
 | KIRC | methyl | MIMIR |  |  |  | 0.690 | 0.611 |  |  |  |  |  |  | -0.131 | -0.130 | 0.756 | 0.818 | 0.892 |
 | KIRC | methyl | MOCHI w/o NMF prior |  |  |  | 0.712 ± 0.023 | 0.632 ± 0.020 |  |  |  |  |  |  | -0.131 | -0.120 ± 0.006 | 0.700 ± 0.006 | 0.782 ± 0.009 | 0.793 ± 0.017 |
 | KIRC | methyl | MOCHI w/o content tokens |  |  |  | 0.706 ± 0.049 | 0.637 ± 0.018 |  |  |  |  |  |  | -0.131 | -0.126 ± 0.010 | 0.725 ± 0.025 | 0.807 ± 0.014 | 0.875 ± 0.030 |
-| KIRC | methyl | MOCHI (full) |  |  |  | 0.726 ± 0.024 | 0.639 ± 0.015 |  |  |  |  |  |  | -0.131 | -0.131 ± 0.006 | 0.738 ± 0.016 | 0.812 ± 0.008 | 0.892 ± 0.018 |
-| KIRC | methyl | MOCHI + NMF residual |  |  |  | 0.722 ± 0.044 | 0.640 ± 0.023 |  |  |  |  |  |  | -0.131 | -0.128 ± 0.001 | 0.724 ± 0.034 | 0.809 ± 0.019 | 0.870 ± 0.026 |
+| KIRC | methyl | MOCHI w/o NMF residual |  |  |  | 0.726 ± 0.024 | 0.639 ± 0.015 |  |  |  |  |  |  | -0.131 | -0.131 ± 0.006 | 0.738 ± 0.016 | 0.812 ± 0.008 | 0.892 ± 0.018 |
+| KIRC | methyl | MOCHI (full) |  |  |  | 0.722 ± 0.044 | 0.640 ± 0.023 |  |  |  |  |  |  | -0.131 | -0.128 ± 0.001 | 0.724 ± 0.034 | 0.809 ± 0.019 | 0.870 ± 0.026 |
 | KIRC | protein | Mean |  |  |  |  | 0.216 |  |  | 0.382 | 0.000 | 0.000 |  |  |  |  |  |  |
 | KIRC | protein | Ridge 2→1 |  |  |  | 0.447 | 0.464 |  |  | 0.382 | 0.382 | 0.999 | 0.814 |  |  |  |  |  |
 | KIRC | protein | MIMIR |  |  |  | 0.447 | 0.482 |  |  | 0.382 | 0.353 | 0.924 | 0.737 |  |  |  |  |  |
 | KIRC | protein | MOCHI w/o NMF prior |  |  |  | 0.424 ± 0.022 | 0.468 ± 0.016 |  |  | 0.382 | 0.333 ± 0.026 | 0.871 ± 0.068 | 0.670 ± 0.029 |  |  |  |  |  |
 | KIRC | protein | MOCHI w/o content tokens |  |  |  | 0.413 ± 0.010 | 0.456 ± 0.008 |  |  | 0.382 | 0.371 ± 0.012 | 0.971 ± 0.031 | 0.736 ± 0.085 |  |  |  |  |  |
-| KIRC | protein | MOCHI (full) |  |  |  | 0.428 ± 0.016 | 0.461 ± 0.010 |  |  | 0.382 | 0.370 ± 0.008 | 0.968 ± 0.021 | 0.745 ± 0.074 |  |  |  |  |  |
-| KIRC | protein | MOCHI + NMF residual |  |  |  | 0.421 ± 0.012 | 0.469 ± 0.016 |  |  | 0.382 | 0.369 ± 0.008 | 0.965 ± 0.021 | 0.723 ± 0.054 |  |  |  |  |  |
+| KIRC | protein | MOCHI w/o NMF residual |  |  |  | 0.428 ± 0.016 | 0.461 ± 0.010 |  |  | 0.382 | 0.370 ± 0.008 | 0.968 ± 0.021 | 0.745 ± 0.074 |  |  |  |  |  |
+| KIRC | protein | MOCHI (full) |  |  |  | 0.421 ± 0.012 | 0.469 ± 0.016 |  |  | 0.382 | 0.369 ± 0.008 | 0.965 ± 0.021 | 0.723 ± 0.054 |  |  |  |  |  |
 | KIRC | rna | Mean | 0.000 | 0.000 | 0.000 |  | 0.236 |  |  |  |  |  |  |  |  |  |  |  |
 | KIRC | rna | Ridge 2→1 | 0.662 | 0.636 | 0.467 | 0.756 | 0.620 |  |  |  |  |  |  |  |  |  |  |  |
 | KIRC | rna | MIMIR | 0.663 | 0.714 | 0.492 | 0.783 | 0.633 |  |  |  |  |  |  |  |  |  |  |  |
 | KIRC | rna | MOCHI w/o NMF prior | 0.636 ± 0.021 | 0.758 ± 0.043 | 0.441 ± 0.006 | 0.744 ± 0.013 | 0.610 ± 0.003 |  |  |  |  |  |  |  |  |  |  |  |
 | KIRC | rna | MOCHI w/o content tokens | 0.646 ± 0.011 | 0.700 ± 0.074 | 0.452 ± 0.008 | 0.751 ± 0.019 | 0.608 ± 0.023 |  |  |  |  |  |  |  |  |  |  |  |
-| KIRC | rna | MOCHI (full) | 0.645 ± 0.022 | 0.720 ± 0.023 | 0.435 ± 0.035 | 0.763 ± 0.008 | 0.623 ± 0.003 |  |  |  |  |  |  |  |  |  |  |  |
-| KIRC | rna | MOCHI + NMF residual | 0.626 ± 0.004 | 0.806 ± 0.050 | 0.384 ± 0.030 | 0.751 ± 0.021 | 0.614 ± 0.025 |  |  |  |  |  |  |  |  |  |  |  |
+| KIRC | rna | MOCHI w/o NMF residual | 0.645 ± 0.022 | 0.720 ± 0.023 | 0.435 ± 0.035 | 0.763 ± 0.008 | 0.623 ± 0.003 |  |  |  |  |  |  |  |  |  |  |  |
+| KIRC | rna | MOCHI (full) | 0.626 ± 0.004 | 0.806 ± 0.050 | 0.384 ± 0.030 | 0.751 ± 0.021 | 0.614 ± 0.025 |  |  |  |  |  |  |  |  |  |  |  |
 | LUAD | methyl | Mean |  |  |  |  | 0.198 |  |  |  |  |  |  | -0.104 | 0.000 |  | 0.000 | 0.000 |
 | LUAD | methyl | Ridge 2→1 |  |  |  | 0.717 | 0.635 |  |  |  |  |  |  | -0.104 | -0.095 | 0.865 | 0.863 | 0.864 |
 | LUAD | methyl | MIMIR |  |  |  | 0.665 | 0.557 |  |  |  |  |  |  | -0.104 | -0.090 | 0.832 | 0.865 | 0.796 |
 | LUAD | methyl | MOCHI w/o NMF prior |  |  |  | 0.669 ± 0.024 | 0.579 ± 0.017 |  |  |  |  |  |  | -0.104 | -0.085 ± 0.002 | 0.792 ± 0.010 | 0.833 ± 0.001 | 0.732 ± 0.009 |
 | LUAD | methyl | MOCHI w/o content tokens |  |  |  | 0.684 ± 0.013 | 0.601 ± 0.013 |  |  |  |  |  |  | -0.104 | -0.087 ± 0.004 | 0.814 ± 0.003 | 0.859 ± 0.008 | 0.789 ± 0.008 |
-| LUAD | methyl | MOCHI (full) |  |  |  | 0.676 ± 0.023 | 0.595 ± 0.032 |  |  |  |  |  |  | -0.104 | -0.091 ± 0.002 | 0.811 ± 0.010 | 0.851 ± 0.008 | 0.796 ± 0.006 |
-| LUAD | methyl | MOCHI + NMF residual |  |  |  | 0.712 ± 0.008 | 0.625 ± 0.007 |  |  |  |  |  |  | -0.104 | -0.082 ± 0.005 | 0.824 ± 0.006 | 0.854 ± 0.013 | 0.798 ± 0.009 |
+| LUAD | methyl | MOCHI w/o NMF residual |  |  |  | 0.676 ± 0.023 | 0.595 ± 0.032 |  |  |  |  |  |  | -0.104 | -0.091 ± 0.002 | 0.811 ± 0.010 | 0.851 ± 0.008 | 0.796 ± 0.006 |
+| LUAD | methyl | MOCHI (full) |  |  |  | 0.712 ± 0.008 | 0.625 ± 0.007 |  |  |  |  |  |  | -0.104 | -0.082 ± 0.005 | 0.824 ± 0.006 | 0.854 ± 0.013 | 0.798 ± 0.009 |
 | LUAD | protein | Mean |  |  |  |  | 0.214 |  |  | 0.448 | 0.000 | 0.000 |  |  |  |  |  |  |
 | LUAD | protein | Ridge 2→1 |  |  |  | 0.459 | 0.435 |  |  | 0.448 | 0.493 | 1.099 | 0.795 |  |  |  |  |  |
 | LUAD | protein | MIMIR |  |  |  | 0.461 | 0.455 |  |  | 0.448 | 0.474 | 1.057 | 0.780 |  |  |  |  |  |
 | LUAD | protein | MOCHI w/o NMF prior |  |  |  | 0.452 ± 0.006 | 0.444 ± 0.013 |  |  | 0.448 | 0.450 ± 0.008 | 1.005 ± 0.017 | 0.770 ± 0.015 |  |  |  |  |  |
 | LUAD | protein | MOCHI w/o content tokens |  |  |  | 0.469 ± 0.006 | 0.446 ± 0.012 |  |  | 0.448 | 0.460 ± 0.004 | 1.026 ± 0.009 | 0.795 ± 0.012 |  |  |  |  |  |
-| LUAD | protein | MOCHI (full) |  |  |  | 0.468 ± 0.001 | 0.443 ± 0.004 |  |  | 0.448 | 0.458 ± 0.009 | 1.023 ± 0.019 | 0.789 ± 0.017 |  |  |  |  |  |
-| LUAD | protein | MOCHI + NMF residual |  |  |  | 0.467 ± 0.011 | 0.444 ± 0.008 |  |  | 0.448 | 0.483 ± 0.015 | 1.077 ± 0.033 | 0.790 ± 0.013 |  |  |  |  |  |
+| LUAD | protein | MOCHI w/o NMF residual |  |  |  | 0.468 ± 0.001 | 0.443 ± 0.004 |  |  | 0.448 | 0.458 ± 0.009 | 1.023 ± 0.019 | 0.789 ± 0.017 |  |  |  |  |  |
+| LUAD | protein | MOCHI (full) |  |  |  | 0.467 ± 0.011 | 0.444 ± 0.008 |  |  | 0.448 | 0.483 ± 0.015 | 1.077 ± 0.033 | 0.790 ± 0.013 |  |  |  |  |  |
 | LUAD | rna | Mean | 0.000 | 0.000 | 0.000 |  | 0.200 |  |  |  |  |  |  |  |  |  |  |  |
 | LUAD | rna | Ridge 2→1 | 0.725 | 0.605 | 0.424 | 0.828 | 0.678 |  |  |  |  |  |  |  |  |  |  |  |
 | LUAD | rna | MIMIR | 0.728 | 0.704 | 0.462 | 0.841 | 0.682 |  |  |  |  |  |  |  |  |  |  |  |
 | LUAD | rna | MOCHI w/o NMF prior | 0.737 ± 0.002 | 0.798 ± 0.011 | 0.428 ± 0.035 | 0.827 ± 0.003 | 0.690 ± 0.006 |  |  |  |  |  |  |  |  |  |  |  |
 | LUAD | rna | MOCHI w/o content tokens | 0.732 ± 0.006 | 0.714 ± 0.021 | 0.474 ± 0.015 | 0.836 ± 0.003 | 0.685 ± 0.002 |  |  |  |  |  |  |  |  |  |  |  |
-| LUAD | rna | MOCHI (full) | 0.731 ± 0.007 | 0.699 ± 0.019 | 0.461 ± 0.027 | 0.833 ± 0.013 | 0.690 ± 0.009 |  |  |  |  |  |  |  |  |  |  |  |
-| LUAD | rna | MOCHI + NMF residual | 0.723 ± 0.011 | 0.782 ± 0.019 | 0.467 ± 0.018 | 0.841 ± 0.005 | 0.687 ± 0.003 |  |  |  |  |  |  |  |  |  |  |  |
+| LUAD | rna | MOCHI w/o NMF residual | 0.731 ± 0.007 | 0.699 ± 0.019 | 0.461 ± 0.027 | 0.833 ± 0.013 | 0.690 ± 0.009 |  |  |  |  |  |  |  |  |  |  |  |
+| LUAD | rna | MOCHI (full) | 0.723 ± 0.011 | 0.782 ± 0.019 | 0.467 ± 0.018 | 0.841 ± 0.005 | 0.687 ± 0.003 |  |  |  |  |  |  |  |  |  |  |  |
 

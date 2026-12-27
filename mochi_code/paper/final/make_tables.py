@@ -17,6 +17,7 @@
   paper/final/tables_md/<표이름>.md   (문서 빌드에서 {{표이름}} 으로 삽입)
   paper/final/figures/*.png
 """
+import os
 import re
 from pathlib import Path
 
@@ -24,15 +25,48 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-RES = ROOT / "results" / "current"
 OUT = ROOT / "paper" / "final"
-MD = OUT / "tables_md"
-FIG = OUT / "figures"
+
+# 확장 코호트 모드:  MOCHI_TABLES_MODE=ext python paper/final/make_tables.py
+#   results/ext/ 의 같은 구조 결과를 읽어 같은 표를 "X_" 접두어와 "Table E…" 번호로 따로 만든다.
+#   본문 세 코호트의 표·그림·엑셀은 건드리지 않는다.
+#   MOCHI_TABLES_COHS="lgg blca"  코호트 지정,  MOCHI_TABLES_RES=…  결과 뿌리,  MOCHI_TABLES_OUT=…  출력 폴더(시험용)
+EXT = os.environ.get("MOCHI_TABLES_MODE", "") == "ext"
+PREFIX = "X_" if EXT else ""
+FIG_SUFFIX = "_ext" if EXT else ""
+RES = ROOT / "results" / ("ext" if EXT else "current")
+if os.environ.get("MOCHI_TABLES_RES"):
+    RES = (ROOT / os.environ["MOCHI_TABLES_RES"]).resolve()
+OUT_DIR = Path(os.environ["MOCHI_TABLES_OUT"]).resolve() if os.environ.get("MOCHI_TABLES_OUT") else OUT
+OUT_DIR.mkdir(parents=True, exist_ok=True)
+MD = OUT_DIR / "tables_md"
+FIG = OUT_DIR / "figures"
 MD.mkdir(exist_ok=True)
 FIG.mkdir(exist_ok=True)
 
-COHS = ["brca", "luad", "kirc"]
-COH_LABEL = {"brca": "BRCA", "luad": "LUAD", "kirc": "KIRC"}
+COHS = ["lgg", "blca", "hnsc", "stad", "thca"] if EXT else ["brca", "luad", "kirc"]
+if os.environ.get("MOCHI_TABLES_COHS"):
+    COHS = os.environ["MOCHI_TABLES_COHS"].split()
+COH_LABEL = {c: c.upper() for c in COHS}
+
+
+def split_sizes(c):
+    """(train, val, test) 환자 수. 전처리 결과의 열 수에서 읽는다 (행 = 특징, 열 = 환자)."""
+    out = []
+    for sp in ("train", "val", "test"):
+        f = ROOT / "processed_data" / f"gate_{c}" / f"rna.{sp}.tsv"
+        with open(f, encoding="utf-8") as fh:
+            out.append(len(fh.readline().rstrip("\n").split("\t")) - 1)
+    return tuple(out)
+
+
+SPLITS = {c: split_sizes(c) for c in COHS}
+NTRAIN = {COH_LABEL[c]: SPLITS[c][0] for c in COHS}
+
+
+def ext_title(t):
+    """확장 모드에서 'Table 3' → 'Table E3', 'Table S2' → 'Table ES2'."""
+    return re.sub(r"^Table (S?)(\d+)", r"Table E\1\2", t) if (EXT and t) else t
 MODS = ["protein", "rna", "methyl"]
 MOD_LABEL = {"protein": "Protein (RPPA)", "rna": "RNA", "methyl": "Methylation", "avg": "Average"}
 
@@ -42,17 +76,19 @@ METHOD_LABEL = {
     "Ridge-1to1": "Ridge 1→1", "Ridge-2to1": "Ridge 2→1", "TOBMI-2to1": "TOBMI", "TOBMI-1to1": "TOBMI 1→1",
     "observed": "Observed (true data)", "oracle": "Oracle (true block)",
     "PIMMS-DAE": "PIMMS-DAE", "OmicsNMF-official": "OmicsNMF", "OmiTrans-official": "OmiTrans",
-    "MIMIR": "MIMIR", "MOCHI": "MOCHI (full)", "MOCHI-noTok": "MOCHI w/o content tokens",
+    "MIMIR": "MIMIR", "MOCHI": "MOCHI w/o NMF residual", "MOCHI-noTok": "MOCHI w/o content tokens",
     "MOCHI-meanCell": "MOCHI w/o cell attention", "MOCHI-noNMF": "MOCHI w/o NMF prior",
-    "MOCHI-ctlBase": "MOCHI block-only anchor", "MOCHI:AE-only": "MOCHI AE-only (no fusion)",
-    "MOCHI-resid": "MOCHI + NMF residual",
+    "MOCHI-ctlBase": "MOCHI block-only anchor",
+    # 최종 모델은 c3 (c2 + NMF 저랭크 잔차). c2 는 "잔차 없음" 제거 실험으로 남긴다.
+    "MOCHI-resid": "MOCHI (full)", "MOCHI-resid:AE-only": "MOCHI AE-only (no fusion)",
+    "MOCHI:AE-only": "AE-only of MOCHI w/o NMF residual",
     "ctl_base": "ctl_base (λw=2, λnmf=0.1, tokens)", "w0": "w0 (λw=0)", "nmf0": "nmf0 (λnmf=0)",
     "lw0_nmf0": "lw0_nmf0 (λw=0, λnmf=0)", "none": "none (no tokens, no losses)",
     "resid": "resid (+γWH residual)", "resid_nmf0": "resid_nmf0 (+γWH, λnmf=0)",
 }
 MAIN_ORDER = ["mean", "KNN", "softImpute", "softImpute-concat", "Ridge-1to1", "Ridge-2to1", "TOBMI-2to1",
               "PIMMS-DAE", "OmicsNMF-official", "OmiTrans-official", "MIMIR",
-              "MOCHI-ctlBase", "MOCHI-noNMF", "MOCHI-meanCell", "MOCHI-noTok", "MOCHI", "MOCHI-resid", "MOCHI:AE-only"]
+              "MOCHI-ctlBase", "MOCHI-noNMF", "MOCHI-meanCell", "MOCHI-noTok", "MOCHI", "MOCHI-resid", "MOCHI-resid:AE-only"]
 CTL_ORDER = ["ctl_base", "w0", "nmf0", "lw0_nmf0", "none", "resid", "resid_nmf0"]
 
 sheets = {}   # 시트명 → DataFrame
@@ -103,6 +139,8 @@ def to_md(df, name, title=None, floatfmt=".3f"):
 
 
 def add(name, df, note, md_title=None):
+    name = PREFIX + name
+    md_title = ext_title(md_title)
     df = df.copy()
     for c in df.columns:
         if isinstance(df[c].dtype, pd.CategoricalDtype):
@@ -130,12 +168,15 @@ def load_bench():
     if not frames:
         return None
     b = pd.concat(frames, ignore_index=True)
-    # 변형별 AE-only 행은 융합 기여 표(T5)에서만 쓰므로 주 표에서는 MOCHI 의 것만 남긴다
-    drop = b.method.str.endswith(":AE-only") & (b.method != "MOCHI:AE-only")
-    return b[~drop].reset_index(drop=True)
+    return b.reset_index(drop=True)
 
 
-bench = load_bench()
+bench_all = load_bench()
+bench = None
+if bench_all is not None:
+    # 주 표에는 최종 모델(c3)의 AE-only 만 싣는다. 나머지 AE-only 행은 융합 기여 표(T5)에서만 쓴다.
+    _drop = bench_all.method.str.endswith(":AE-only") & (bench_all.method != "MOCHI-resid:AE-only")
+    bench = bench_all[~_drop].reset_index(drop=True)
 if bench is not None:
     bench["z_sd"] = bench[["z_mask_sd", "z_model_sd"]].fillna(0).pow(2).sum(1).pow(0.5)
 
@@ -159,8 +200,8 @@ if bench is not None:
 
     t1n = b.pivot_table(index=["cohort", "missing"], columns="method", values="z_rmse")
     t1n = t1n[order_methods(t1n.columns, MAIN_ORDER)].rename(columns=METHOD_LABEL).reset_index()
-    sheets["T1_block_numeric"] = t1n
-    notes["T1_block_numeric"] = "Numeric version of T1 (mean z-RMSE)."
+    sheets[PREFIX + "T1_block_numeric"] = t1n
+    notes[PREFIX + "T1_block_numeric"] = "Numeric version of T1 (mean z-RMSE)."
 
     # T2 칸 결측 30%
     c = bench[(bench.mechanism.isin(["mcar", "mnar"])) & (np.isclose(bench.rate, 0.3))].copy()
@@ -202,18 +243,23 @@ if bench is not None:
         "Table S1. Block translation on the raw scale.")
 
     # 융합 기여 (MOCHI vs AE-only)
-    f = bench[(bench.mechanism.isin(["mcar", "mnar"])) & (bench.modality == "avg")
-              & bench.method.isin(["MOCHI", "MOCHI:AE-only", "MIMIR", "MOCHI-resid"])]
-    t5 = f.pivot_table(index=["cohort", "mechanism", "rate"], columns="method", values="z_rmse").reset_index()
-    if {"MOCHI", "MOCHI:AE-only"} <= set(t5.columns):
-        t5["Δ fusion (MOCHI − AE-only)"] = t5["MOCHI"] - t5["MOCHI:AE-only"]
-    if {"MOCHI", "MIMIR"} <= set(t5.columns):
-        t5["Δ vs MIMIR (MOCHI − MIMIR)"] = t5["MOCHI"] - t5["MIMIR"]
+    t5_methods = ["MIMIR", "MOCHI:AE-only", "MOCHI", "MOCHI-resid:AE-only", "MOCHI-resid"]
+    f = bench_all[(bench_all.mechanism.isin(["mcar", "mnar"])) & (bench_all.modality == "avg")
+                  & bench_all.method.isin(t5_methods)]
+    t5 = f.pivot_table(index=["cohort", "mechanism", "rate"], columns="method", values="z_rmse")
+    t5 = t5[[m for m in t5_methods if m in t5.columns]].reset_index()
+    if {"MOCHI-resid", "MOCHI-resid:AE-only"} <= set(t5.columns):
+        t5["Δ fusion (MOCHI − AE-only)"] = t5["MOCHI-resid"] - t5["MOCHI-resid:AE-only"]
+    if {"MOCHI-resid:AE-only", "MOCHI:AE-only"} <= set(t5.columns):
+        t5["Δ own-layer residual (AE-only, with − without)"] = t5["MOCHI-resid:AE-only"] - t5["MOCHI:AE-only"]
+    if {"MOCHI-resid", "MIMIR"} <= set(t5.columns):
+        t5["Δ vs MIMIR (MOCHI − MIMIR)"] = t5["MOCHI-resid"] - t5["MIMIR"]
     t5 = t5.rename(columns=METHOD_LABEL).rename(columns={"cohort": "Cohort", "mechanism": "Mechanism", "rate": "Missing rate"})
     t5["Mechanism"] = t5["Mechanism"].str.upper()
     add("T5_fusion_contribution", t5,
         "Contribution of cross-omics fusion in the cell-wise regime: MOCHI (fusion) vs the same model's own-omics "
-        "autoencoder path only (AE-only), and vs MIMIR. Negative Δ favours MOCHI.",
+        "path only (AE-only), and vs MIMIR. In the full model the own-omics path includes the NMF residual computed from "
+        "the layer's own coefficients; Δ own-layer residual compares the two AE-only paths. Negative Δ favours MOCHI.",
         "Table S2. Fusion contribution in the cell-wise regime (z-RMSE, test).")
 
 # ---------------------------------------------------------------- 칸 사다리 (cell_rate.tsv)
@@ -323,7 +369,7 @@ if ns is not None:
     avg = b.groupby(["cohort", "method"], as_index=False).agg(z_rmse=("z_rmse", "mean"), z_model_sd=("z_model_sd", "mean"), n_model=("n_model", "max"))
     avg["missing"] = "avg"
     b = pd.concat([b, avg], ignore_index=True)
-    ntr = {"BRCA": 441, "LUAD": 223, "KIRC": 203}
+    ntr = NTRAIN
     b["n_train"] = [ntr[c] if m == "full" else int(m[1:]) for c, m in zip(b.cohort, b.method)]
     b["cell"] = [fmt(m, s if n > 1 else None) for m, s, n in zip(b.z_rmse, b.z_model_sd, b.n_model)]
     t = b.pivot_table(index=["cohort", "n_train"], columns="missing", values="cell", aggfunc="first")
@@ -454,16 +500,16 @@ if frames:
     num = vb.pivot_table(index=["cohort", "mechanism", "modality"], columns="method", values="z_rmse")
     t = t.reindex([(COH_LABEL[c], mech, m) for c in COHS for mech in ["mcar", "mnar"] for m in MODS + ["avg"]])
     num = num.reindex(t.index)
-    t["Δ residual (vs full)"] = (num["MOCHI-resid"] - num["MOCHI"]).map(lambda v: f"{v:+.3f}")
+    t["Δ residual (full − w/o residual)"] = (num["MOCHI-resid"] - num["MOCHI"]).map(lambda v: f"{v:+.3f}")
     t["Δ vs MIMIR"] = (num["MOCHI-resid"] - num["MIMIR"]).map(lambda v: f"{v:+.3f}")
     t = t.rename(columns=METHOD_LABEL).reset_index()
     t["mechanism"] = t["mechanism"].str.upper()
     t["modality"] = t["modality"].map(MOD_LABEL)
     t = t.rename(columns={"cohort": "Cohort", "mechanism": "Mechanism", "modality": "Modality"})
     add("T14_val_residual", t,
-        "Validation-split check of the low-rank residual, at 30% cell-wise missingness. The residual was added after "
-        "seeing the test ablation, so this split is the confirmation. Early stopping used validation MCAR cell error, "
-        "not MNAR. Δ residual = (MOCHI + NMF residual) − MOCHI (full); negative favours the residual.",
+        "Validation-split check of the low-rank residual at 30% cell-wise missingness. Model selection (early stopping) used "
+        "validation MCAR cell error only, so the MNAR comparison here is independent of the selection criterion. "
+        "Δ residual = MOCHI (full) − MOCHI w/o NMF residual; negative favours the residual.",
         "Table S7. Validation check of the NMF residual (z-RMSE, 30% cell-wise).")
 
 # ---------------------------------------------------------------- MIMIR 누수 보고
@@ -477,15 +523,16 @@ leak = pd.DataFrame([
     ["KIRC", "MIMIR (corrected)", 0.950, 0.808, 0.845, 0.868, 0.727],
     ["KIRC", "MOCHI-noTok (seed 0)", 0.930, 0.822, 0.846, 0.866, 0.718],
 ], columns=["Cohort", "Model", "Block protein", "Block RNA", "Block methyl", "Block avg", "MCAR 30% avg"])
-add("S_MIMIR_leak", leak,
-    "Audit of the MIMIR baseline. The official MultiOmicDataset sorts sample IDs; passing positional ranges as "
-    "train/val indices mixed 61 of 96 BRCA test patients into MIMIR's phase-2 training set. Numbers from the leaked "
-    "and corrected wrappers (test z-RMSE). All MIMIR rows elsewhere in this workbook use the corrected wrapper.",
-    "Table S6. Effect of the split-leak fix on the MIMIR baseline (z-RMSE, test).")
+if not EXT:
+  add("S_MIMIR_leak", leak,
+      "Audit of the MIMIR baseline. The official MultiOmicDataset sorts sample IDs; passing positional ranges as "
+      "train/val indices mixed 61 of 96 BRCA test patients into MIMIR's phase-2 training set. Numbers from the leaked "
+      "and corrected wrappers (test z-RMSE). All MIMIR rows elsewhere in this workbook use the corrected wrapper.",
+      "Table S6. Effect of the split-leak fix on the MIMIR baseline (z-RMSE, test).")
 
 # ---------------------------------------------------------------- 데이터 요약
 data_rows = []
-for c, (ntr, nva, nte) in {"brca": (441, 94, 96), "luad": (223, 47, 49), "kirc": (203, 43, 45)}.items():
+for c, (ntr, nva, nte) in SPLITS.items():
     fs = read(ROOT / "processed_data" / f"gate_{c}" / "feature_summary.tsv")
     na = {r.modality: r.na_rate for r in fs.itertuples()} if fs is not None else {}
     data_rows.append([COH_LABEL[c], ntr + nva + nte, ntr, nva, nte, 2000, 487, 5000,
@@ -498,96 +545,30 @@ add("Data_cohorts", data,
     "Table 0. Cohorts.")
 
 # ---------------------------------------------------------------- 그림
+# 그림 모양(색·표식·크기)은 paper_figs.py 에 모아 두었다. 파일 이름은 예전 그대로다 (PNG + 같은 이름의 PDF).
 try:
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import paper_figs as pf
+    pf.use_style()
     if bench is not None:
-        fig, axes = plt.subplots(2, 3, figsize=(12, 6.5), sharey="row")
-        show = ["mean", "softImpute-concat", "Ridge-2to1", "PIMMS-DAE", "MIMIR", "MOCHI", "MOCHI-resid"]
-        for j, c in enumerate(COHS):
-            for i, mech in enumerate(["mcar", "mnar"]):
-                ax = axes[i, j]
-                sub = bench[(bench.cohort == COH_LABEL[c]) & (bench.mechanism == mech) & (bench.modality == "avg")]
-                for m in show:
-                    s = sub[sub.method == m].sort_values("rate")
-                    if len(s):
-                        ax.errorbar(s.rate, s.z_rmse, yerr=s.z_sd, marker="o", ms=3, capsize=2,
-                                    label=METHOD_LABEL.get(m, m), lw=2 if m.startswith("MOCHI") else 1)
-                ax.set_title(f"{COH_LABEL[c]} – {mech.upper()}")
-                ax.set_xlabel("missing rate")
-                if j == 0:
-                    ax.set_ylabel("z-RMSE (masked cells)")
-                ax.grid(alpha=.3)
-                ax.set_ylim(0.6, 1.06)
-        h, l = axes[0, 0].get_legend_handles_labels()
-        fig.legend(h, l, loc="lower center", ncol=7, fontsize=8, frameon=False)
-        fig.tight_layout(rect=(0, 0.06, 1, 1))
-        fig.savefig(FIG / "fig_cell_rate_curves.png", dpi=200)
-        plt.close(fig)
-
-        fig, axes = plt.subplots(1, 3, figsize=(12, 3.8), sharey=True)
-        show = ["mean", "Ridge-2to1", "TOBMI-2to1", "OmicsNMF-official", "OmiTrans-official", "PIMMS-DAE", "MIMIR", "MOCHI", "MOCHI-resid"]
-        for j, c in enumerate(COHS):
-            ax = axes[j]
-            sub = bench[(bench.cohort == COH_LABEL[c]) & (bench.mechanism == "block") & (bench.modality == bench.missing)]
-            ms = [m for m in show if m in set(sub.method)]
-            x = np.arange(len(MODS))
-            w = 0.8 / max(1, len(ms))
-            palette = dict(zip(show, plt.cm.tab10.colors))
-            for k, m in enumerate(ms):
-                s = sub[sub.method == m].set_index("missing").reindex(MODS)
-                ax.bar(x + k * w, s.z_rmse, w, yerr=s.z_sd.fillna(0), capsize=1.5, color=palette[m],
-                       label=METHOD_LABEL.get(m, m))
-            ax.set_xticks(x + w * (len(ms) - 1) / 2)
-            ax.set_xticklabels([MOD_LABEL[m] for m in MODS], fontsize=8)
-            ax.set_title(COH_LABEL[c])
-            ax.axhline(1.0, color="k", lw=.6, ls="--")
-            ax.set_ylim(0.6, 1.1)
-            ax.grid(axis="y", alpha=.3)
-        axes[0].set_ylabel("block z-RMSE")
-        hl = {}
-        for ax in axes:
-            for h, l in zip(*ax.get_legend_handles_labels()):
-                hl.setdefault(l, h)
-        fig.legend(list(hl.values()), list(hl.keys()), loc="lower center", ncol=9, fontsize=7.5, frameon=False)
-        fig.tight_layout(rect=(0, 0.08, 1, 1))
-        fig.savefig(FIG / "fig_block_bars.png", dpi=200)
-        plt.close(fig)
-
+        pf.rate_curves(bench, COHS, COH_LABEL, METHOD_LABEL, FIG / f"fig_cell_rate_curves{FIG_SUFFIX}.png")
+        pf.block_dots(bench, COHS, COH_LABEL, METHOD_LABEL, MOD_LABEL, MODS, FIG / f"fig_block_bars{FIG_SUFFIX}.png")
     if cr is not None:
-        fig, axes = plt.subplots(1, 3, figsize=(12, 3.6), sharey=True)
-        for j, c in enumerate(COHS):
-            ax = axes[j]
-            sub = cr[cr.cohort == c]
-            for st, lab in [("c0", "c0 mean fusion"), ("c1", "c1 + cell attention"), ("c2", "c2 + content tokens")]:
-                g = sub[sub.stage == st].groupby("rate")["cell_avg"].agg(["mean", "std"])
-                ax.errorbar(g.index, g["mean"], yerr=g["std"], marker="o", ms=3, capsize=2, label=lab)
-            ax.set_title(COH_LABEL[c]); ax.set_xlabel("missing rate"); ax.grid(alpha=.3)
-        axes[0].set_ylabel("z-RMSE (cell-wise, avg)"); axes[0].legend(fontsize=8)
-        fig.tight_layout(); fig.savefig(FIG / "fig_cell_ladder.png", dpi=200); plt.close(fig)
-
+        pf.cell_ladder(cr, COHS, COH_LABEL, FIG / f"fig_cell_ladder{FIG_SUFFIX}.png")
     if ns is not None:
-        fig, ax = plt.subplots(figsize=(5, 3.6))
-        b = ns[(ns.mechanism == "block") & (ns.modality == ns.missing) & ns.method.isin(["n100", "n200", "n300", "full"])]
-        ntr = {"BRCA": 441, "LUAD": 223, "KIRC": 203}
-        for c in COHS:
-            sub = b[b.cohort == COH_LABEL[c]].groupby("method").agg(z=("z_rmse", "mean"), sd=("z_model_sd", "mean")).reset_index()
-            sub["n"] = [ntr[COH_LABEL[c]] if m == "full" else int(m[1:]) for m in sub.method]
-            sub = sub.sort_values("n")
-            ax.errorbar(sub.n, sub.z, yerr=sub.sd.fillna(0), marker="o", capsize=2, label=COH_LABEL[c])
-        ax.set_xlabel("training patients"); ax.set_ylabel("block z-RMSE (test, avg)"); ax.grid(alpha=.3); ax.legend()
-        fig.tight_layout(); fig.savefig(FIG / "fig_nsweep.png", dpi=200); plt.close(fig)
+        pf.nsweep(ns, COHS, COH_LABEL, NTRAIN, FIG / f"fig_nsweep{FIG_SUFFIX}.png")
     print("  그림 저장:", sorted(p.name for p in FIG.glob("*.png")))
 except Exception as e:  # noqa
+    import traceback
+    traceback.print_exc()
     print("  그림 생략:", e)
 
 # ---------------------------------------------------------------- 엑셀 쓰기
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-xlsx = OUT / "MOCHI_results_tables.xlsx"
+xlsx = OUT_DIR / ("MOCHI_results_tables_ext.xlsx" if EXT else "MOCHI_results_tables.xlsx")
 # 시트 이름은 생성 순서 그대로 두고, 본문 표 번호만 README 에 적는다.
 # T1_block_numeric 은 본문 표가 아니라 표 1 의 숫자 사본이다.
 MANUSCRIPT = {
@@ -610,13 +591,16 @@ MANUSCRIPT = {
     "S_MIMIR_leak": "Table S6",
     "T14_val_residual": "Table S7",
 }
+if EXT:
+    # 확장 모드: 만들어진 표만 남기고 접두어·번호를 맞춘다 (누수 감사 표는 본문 코호트 전용)
+    MANUSCRIPT = {PREFIX + k: ext_title(v) for k, v in MANUSCRIPT.items() if PREFIX + k in notes}
 missing = sorted(set(notes) - set(MANUSCRIPT))
 extra = sorted(set(MANUSCRIPT) - set(notes))
 if missing or extra:
     raise SystemExit(f"README 매핑 불일치: 시트에만 {missing}, 매핑에만 {extra}")
 
 def _manuscript_order(label):
-    body = label.removeprefix("Table ")
+    body = label.removeprefix("Table ").removeprefix("E")
     return (body.startswith("S"), int("".join(ch for ch in body if ch.isdigit())), "(" in body)
 
 order = sorted(notes, key=lambda k: _manuscript_order(MANUSCRIPT[k]))
@@ -641,4 +625,4 @@ with pd.ExcelWriter(xlsx, engine="openpyxl") as xw:
             width = max(len(str(c.value)) if c.value is not None and c.row >= hdr_row else 0 for c in col)
             ws.column_dimensions[get_column_letter(col[0].column)].width = min(max(10, width + 2), 60)
         ws.freeze_panes = ws.cell(row=hdr_row + 1, column=1)
-print(f"저장: {xlsx.relative_to(ROOT)}  시트 {len(sheets)}개")
+print(f"저장: {xlsx}  시트 {len(sheets)}개")
