@@ -7,6 +7,7 @@
   block : 오믹스 하나를 통째로 가리고 나머지 둘로 복원 (타깃 셋)
   mcar  : 관측 칸을 무작위로 가림 (비율 여러 개, 마스크 시드 여러 개)
   mnar  : 낮은 값에 가중해 가림 (MIMIR 식)
+  lod   : 검출 한계형. 특징마다 낮은 쪽 rate 비율을 전부 가림 (--mechanisms lod 로만 돈다)
 
 비교 방법
   mean, KNN, softImpute, softImpute-concat        (학습 없음. 자기 오믹스 정보만)
@@ -35,7 +36,14 @@ from baselines_self import knn_impute, softimpute_concat, softimpute_per_omics
 from eval_common import MODS, PAIRS_1TO1, PAIRS_2TO1, _get, _obs, _stats, masked_metrics
 from eval_survival import fit_ridges, load_legacy_optional, tobmi_predict
 from mimir_wrap import frames_from_dir, load_mimir, predict_block, predict_values
-from missingness import block_mask, mcar_mask, mnar_mask
+from missingness import (block_mask, lod_global_mask, lod_mask, lod_soft_mask, lod_train_mask,
+                         mcar_mask, mnar_mask)
+
+# 칸 마스크 난수 시드에 더하는 값. mcar·mnar 는 기존 규칙 그대로다.
+SEED_OFFSET = {"mcar": 0, "mnar": 17, "lod": 29, "lod_global": 31, "lod_train": 37, "lod_soft": 41}
+CELL_MECHS = ("mcar", "mnar", "lod", "lod_global", "lod_train", "lod_soft")
+# 규칙이 결정적이라 마스크가 하나뿐인 기전. --mask_seeds 의 첫 값만 돈다.
+ONE_MASK = ("lod", "lod_global", "lod_train")
 from models_nmf_tf import load_nmf_tf, predict_nmf_tf
 from pimms_wrap import PimmsDAE
 from train_gate import TripleSplitDataset
@@ -109,6 +117,12 @@ def main():
     ap.add_argument("--official_dir", default="")
     ap.add_argument("--rates", nargs="+", type=float, default=[0.1, 0.3, 0.5, 0.7, 0.9])
     ap.add_argument("--mask_seeds", nargs="+", type=int, default=[0, 1, 2])
+    ap.add_argument("--mechanisms", nargs="+", default=["block", "mcar", "mnar"],
+                    choices=["block", *CELL_MECHS])
+    ap.add_argument("--baseline_seed", type=int, default=0,
+                    help="MIMIR·OmicsNMF·OmiTrans·PIMMS 행의 model_seed 값. 0 이 아니면 PIMMS 학습 전에 "
+                         "torch 시드를 이 값으로 준다 (0 은 기존 실행과 같게 시드를 주지 않는다)")
+    ap.add_argument("--with_pimms", action="store_true", help="--skip_slow 여도 PIMMS-DAE 는 돈다")
     ap.add_argument("--si_rank", type=int, default=20)
     ap.add_argument("--skip_slow", action="store_true", help="KNN/softImpute/PIMMS 생략")
     ap.add_argument("--gpu", type=int, default=0)
@@ -150,7 +164,11 @@ def main():
         print(f"  [건너뜀] MIMIR: {args.mimir_dir or '(경로 없음)'}")
 
     pimms = None
-    if not args.skip_slow:
+    bs = args.baseline_seed
+    if not args.skip_slow or args.with_pimms:
+        if bs:
+            torch.manual_seed(bs)
+            np.random.seed(bs)
         print("fitting PIMMS-DAE on concat train...")
         pimms = PimmsDAE(device=device)
         va = TripleSplitDataset(args.data_dir, "val", stats=train.stats)
@@ -182,13 +200,13 @@ def main():
                                          np.concatenate([filled[s] for s in SRC_2TO1[t]], 1))
                         for t in MODS}, masks, stats)
         if onmf is not None:
-            local += score("OmicsNMF-official", "1to1", mechanism, rate, mseed, 0, missing, ytrue,
+            local += score("OmicsNMF-official", "1to1", mechanism, rate, mseed, bs, missing, ytrue,
                            {t: onmf[t].predict_z(filled[SRC_1TO1[t]]) for t in MODS}, masks, stats)
         if ot is not None:
-            local += score("OmiTrans-official", "1to1", mechanism, rate, mseed, 0, missing, ytrue,
+            local += score("OmiTrans-official", "1to1", mechanism, rate, mseed, bs, missing, ytrue,
                            {t: ot[t].predict(filled[SRC_1TO1[t]]) for t in MODS}, masks, stats)
         if pimms is not None:
-            local += score("PIMMS-DAE", "concat", mechanism, rate, mseed, 0, missing, ytrue,
+            local += score("PIMMS-DAE", "concat", mechanism, rate, mseed, bs, missing, ytrue,
                            unpack(pimms.transform(pack(nan_tabs)), dims), masks, stats)
         if not args.skip_slow:
             if mechanism != "block":
@@ -202,7 +220,7 @@ def main():
         return local
 
     # ---------- block ----------
-    for tgt in MODS:
+    for tgt in (MODS if "block" in args.mechanisms else ()):
         masks = {m: (block_mask(obs[m]) if m == tgt else np.zeros_like(obs[m], dtype=bool))
                  for m in MODS}
         filled = {m: np.where(masks[m], 0.0, ytrue[m]).astype(np.float32) for m in MODS}
@@ -218,22 +236,34 @@ def main():
                        for m in MODS if m != tgt}
             hat = {m: filled[m].copy() for m in MODS}
             hat[tgt] = predict_block(mimir, mimir_mv, present, tgt, columns[tgt], index, device)
-            rows += score("MIMIR", "shared", "block", 1.0, 0, 0, tgt, ytrue, hat, masks, stats)
+            rows += score("MIMIR", "shared", "block", 1.0, 0, bs, tgt, ytrue, hat, masks, stats)
         for name, sd, mdl, sw in models:
             hat = predict_nmf_tf(mdl, filled, device, missing=tgt)
             rows += score(name, "nmf-tf", "block", 1.0, 0, sd, tgt, ytrue, hat, masks, stats)
         print(f"[block] missing={tgt} done  {time.time() - t0:.0f}s")
 
     # ---------- cell ----------
-    for mechanism in ("mcar", "mnar"):
+    train_obs = {m: _obs(train, m) for m in MODS}
+    for mechanism in [k for k in CELL_MECHS if k in args.mechanisms]:
         for rate in args.rates:
-            for mseed in args.mask_seeds:
+            for mseed in (args.mask_seeds[:1] if mechanism in ONE_MASK else args.mask_seeds):
                 rng = np.random.default_rng(20_000 + int(1000 * rate) + mseed
-                                            + (0 if mechanism == "mcar" else 17))
+                                            + SEED_OFFSET[mechanism])
                 masks = {}
                 for m in MODS:
-                    masks[m] = (mcar_mask(obs[m], rate, rng) if mechanism == "mcar"
-                                else mnar_mask(ytrue[m], obs[m], rate, rng))
+                    if mechanism == "mcar":
+                        masks[m] = mcar_mask(obs[m], rate, rng)
+                    elif mechanism == "mnar":
+                        masks[m] = mnar_mask(ytrue[m], obs[m], rate, rng)
+                    elif mechanism == "lod":
+                        masks[m] = lod_mask(ytrue[m], obs[m], rate, rng)
+                    elif mechanism == "lod_global":
+                        mu, sd = stats[m]
+                        masks[m] = lod_global_mask(ytrue[m].astype(np.float64) * sd + mu, obs[m], rate)
+                    elif mechanism == "lod_train":
+                        masks[m] = lod_train_mask(ytrue[m], obs[m], train_tabs[m], train_obs[m], rate)
+                    else:
+                        masks[m] = lod_soft_mask(ytrue[m], obs[m], rate, rng)
                 filled = {m: np.where(masks[m], 0.0, ytrue[m]).astype(np.float32) for m in MODS}
                 nan_tabs = {}
                 for m in MODS:
@@ -244,7 +274,7 @@ def main():
                 rows += classical(mechanism, rate, mseed, "cell", masks, filled, nan_tabs)
                 if mimir is not None:
                     dfs = {m: pd.DataFrame(nan_tabs[m], index=index, columns=columns[m]) for m in MODS}
-                    rows += score("MIMIR", "shared", mechanism, rate, mseed, 0, "cell", ytrue,
+                    rows += score("MIMIR", "shared", mechanism, rate, mseed, bs, "cell", ytrue,
                                   predict_values(mimir, mimir_mv, dfs, device), masks, stats)
                 for name, sd, mdl, sw in models:
                     hat = predict_nmf_tf(mdl, filled, device, missing=None, self_weight=sw)

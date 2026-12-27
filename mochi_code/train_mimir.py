@@ -11,8 +11,10 @@
 """
 
 import argparse
+import random
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from mimir_wrap import train_mimir
@@ -38,6 +40,10 @@ def main():
         print("!! CUDA 가 없어 CPU 로 돕니다. 느립니다.")
     print(f"device={device} data={data_dir} save={save_dir}")
     save_dir.mkdir(parents=True, exist_ok=True)
+    # MIMIR 의 모달리티 드롭아웃은 파이썬 random 을 쓴다. 기존 세·다섯 암종의 체크포인트는
+    # torch 만 시드를 준 실행이라 그대로 재현되지 않는다. 시드 반복(확장 실험)부터는 셋 다 준다.
+    random.seed(args.seed)
+    np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     train_mimir(data_dir, save_dir, device,
                 phase1_epochs=args.phase1_epochs, phase2_epochs=args.phase2_epochs)

@@ -181,10 +181,10 @@ class OmicsNMFOfficial:
 
 
 def train_omicsnmf_pair(Xtr, Ytr, Xva, Yva, device, epochs=80, patience=15,
-                        batch_size=32, k=10):
+                        batch_size=32, k=10, lr=5e-5, M=0.1, U=0.1):
     shift = NonnegShift(Ytr)
     Ytr_nn, Yva_nn = shift.to_nn(Ytr), shift.to_nn(Yva)
-    mdl = OmicsNMFOfficial(Xtr.shape[1], Ytr.shape[1], device, k=k)
+    mdl = OmicsNMFOfficial(Xtr.shape[1], Ytr.shape[1], device, k=k, lr=lr, M=M, U=U)
     mdl.shift = shift
     mdl.fit_basis(Ytr_nn)
 
@@ -196,7 +196,10 @@ def train_omicsnmf_pair(Xtr, Ytr, Xva, Yva, device, epochs=80, patience=15,
         mses = []
         for i in range(0, n, batch_size):
             sl = perm[i:i + batch_size]
-            if len(sl) < 2:
+            if len(sl) < max(2, mdl.k):
+                # 배치의 NMF (특징 × 배치 환자) 는 환자가 k 명 이상이어야 성분 k 개가 나온다.
+                # 마지막 자투리 배치가 k 보다 작으면 U 정칙화의 크기가 맞지 않으므로 건너뛴다
+                # (THCA: 262 % 32 = 6 < k = 10. 다른 암종은 자투리가 모두 k 이상이라 영향 없음).
                 continue
             mses.append(mdl.train_step(
                 torch.from_numpy(Xtr[sl]), torch.from_numpy(Ytr_nn[sl])))
@@ -272,8 +275,9 @@ class OmiTransOfficial:
 
 
 def train_omitrans_pair(Xtr, Ytr, Xva, Yva, device, epochs=100, patience=15,
-                        batch_size=16, lambda_dist=100.0):
-    mdl = OmiTransOfficial(Xtr.shape[1], Ytr.shape[1], device, lambda_dist=lambda_dist)
+                        batch_size=16, lambda_dist=100.0, lr=2e-4):
+    mdl = OmiTransOfficial(Xtr.shape[1], Ytr.shape[1], device, lambda_dist=lambda_dist,
+                           lr_g=lr, lr_d=lr)
     ds = TensorDataset(torch.from_numpy(Xtr), torch.from_numpy(Ytr))
     loader = DataLoader(ds, batch_size=batch_size, shuffle=True, drop_last=True)
     best, pat, best_state = float("inf"), 0, None

@@ -1,0 +1,52 @@
+**G3_tuning_selection.** Hyperparameter search for OmicsNMF and OmiTrans: nine-point grid per method (OmicsNMF learning rate {5e-5, 2e-4, 1e-3} × MSE weight M {0.1, 1, 10}; OmiTrans learning rate {5e-5, 2e-4, 1e-3} × λ_dist {10, 100, 1000}), up to 300 epochs, early stopping on validation z-RMSE (patience 15), seed 0. The config with the lowest validation z-RMSE was selected per cohort and translation pair; the test split was not used. Source: results/ext/official_grid/grid_val.tsv, results/ext/official_tuned/selection.tsv.
+
+| Cohort | Method | Pair | Selected config | Validation z-RMSE (selected) | Learning rate | MSE weight M | λ_dist | Validation z-RMSE (default point of the grid) |
+|---|---|---|---|---|---|---|---|---|
+| BRCA | OmicsNMF | protein → rna | onmf_lr2e-4_M0.1 | 0.9034 | 0.0002 | 0.1 |  | 0.9179 |
+| BRCA | OmicsNMF | rna → methyl | onmf_lr2e-4_M0.1 | 0.8228 | 0.0002 | 0.1 |  | 0.8435 |
+| BRCA | OmicsNMF | rna → protein | onmf_lr2e-4_M10 | 0.9798 | 0.0002 | 10.0 |  | 1.0345 |
+| LUAD | OmicsNMF | protein → rna | onmf_lr1e-3_M1 | 0.9354 | 0.001 | 1.0 |  | 0.9509 |
+| LUAD | OmicsNMF | rna → methyl | onmf_lr1e-3_M10 | 0.8697 | 0.001 | 10.0 |  | 0.9178 |
+| LUAD | OmicsNMF | rna → protein | onmf_lr1e-3_M0.1 | 0.9217 | 0.001 | 0.1 |  | 0.9824 |
+| KIRC | OmicsNMF | protein → rna | onmf_lr1e-3_M1 | 0.8775 | 0.001 | 1.0 |  | 0.903 |
+| KIRC | OmicsNMF | rna → methyl | onmf_lr2e-4_M1 | 0.7621 | 0.0002 | 1.0 |  | 0.8031 |
+| KIRC | OmicsNMF | rna → protein | onmf_lr2e-4_M1 | 0.7176 | 0.0002 | 1.0 |  | 0.8171 |
+| LGG | OmicsNMF | protein → rna | onmf_lr1e-3_M0.1 | 0.8239 | 0.001 | 0.1 |  | 0.8536 |
+| LGG | OmicsNMF | rna → methyl | onmf_lr2e-4_M0.1 | 0.7257 | 0.0002 | 0.1 |  | 0.7424 |
+| LGG | OmicsNMF | rna → protein | onmf_lr2e-4_M0.1 | 0.8868 | 0.0002 | 0.1 |  | 0.9155 |
+| BLCA | OmicsNMF | protein → rna | onmf_lr2e-4_M10 | 0.885 | 0.0002 | 10.0 |  | 0.8998 |
+| BLCA | OmicsNMF | rna → methyl | onmf_lr2e-4_M1 | 0.8095 | 0.0002 | 1.0 |  | 0.8544 |
+| BLCA | OmicsNMF | rna → protein | onmf_lr2e-4_M0.1 | 1.108 | 0.0002 | 0.1 |  | 1.1269 |
+| HNSC | OmicsNMF | protein → rna | onmf_lr5e-5_M1 | 0.9051 | 0.0 | 1.0 |  | 0.9158 |
+| HNSC | OmicsNMF | rna → methyl | onmf_lr2e-4_M0.1 | 0.8521 | 0.0002 | 0.1 |  | 0.8845 |
+| HNSC | OmicsNMF | rna → protein | onmf_lr1e-3_M0.1 | 0.9842 | 0.001 | 0.1 |  | 1.0279 |
+| STAD | OmicsNMF | protein → rna | onmf_lr2e-4_M0.1 | 0.929 | 0.0002 | 0.1 |  | 0.9604 |
+| STAD | OmicsNMF | rna → methyl | onmf_lr2e-4_M1 | 0.7372 | 0.0002 | 1.0 |  | 0.7571 |
+| STAD | OmicsNMF | rna → protein | onmf_lr1e-3_M0.1 | 0.9829 | 0.001 | 0.1 |  | 1.0345 |
+| THCA | OmicsNMF | protein → rna | onmf_lr2e-4_M10 | 0.8412 | 0.0002 | 10.0 |  | 0.8686 |
+| THCA | OmicsNMF | rna → methyl | onmf_lr2e-4_M10 | 0.8033 | 0.0002 | 10.0 |  | 0.8182 |
+| THCA | OmicsNMF | rna → protein | onmf_lr1e-3_M0.1 | 0.845 | 0.001 | 0.1 |  | 0.8964 |
+| BRCA | OmiTrans | protein → rna | ot_lr5e-5_lam100 | 0.8997 | 0.0 |  | 100.0 | 0.9122 |
+| BRCA | OmiTrans | rna → methyl | ot_lr5e-5_lam1000 | 0.8232 | 0.0 |  | 1000.0 | 0.826 |
+| BRCA | OmiTrans | rna → protein | ot_lr2e-4_lam100 | 0.9614 | 0.0002 |  | 100.0 | 0.9614 |
+| LUAD | OmiTrans | protein → rna | ot_lr1e-3_lam100 | 0.9272 | 0.001 |  | 100.0 | 0.9347 |
+| LUAD | OmiTrans | rna → methyl | ot_lr1e-3_lam1000 | 0.8495 | 0.001 |  | 1000.0 | 0.8534 |
+| LUAD | OmiTrans | rna → protein | ot_lr2e-4_lam100 | 0.8991 | 0.0002 |  | 100.0 | 0.8991 |
+| KIRC | OmiTrans | protein → rna | ot_lr2e-4_lam1000 | 0.8246 | 0.0002 |  | 1000.0 | 0.8365 |
+| KIRC | OmiTrans | rna → methyl | ot_lr1e-3_lam1000 | 0.7528 | 0.001 |  | 1000.0 | 0.7585 |
+| KIRC | OmiTrans | rna → protein | ot_lr5e-5_lam100 | 0.693 | 0.0 |  | 100.0 | 0.6942 |
+| LGG | OmiTrans | protein → rna | ot_lr2e-4_lam100 | 0.8005 | 0.0002 |  | 100.0 | 0.8005 |
+| LGG | OmiTrans | rna → methyl | ot_lr5e-5_lam100 | 0.7256 | 0.0 |  | 100.0 | 0.7362 |
+| LGG | OmiTrans | rna → protein | ot_lr5e-5_lam100 | 0.8634 | 0.0 |  | 100.0 | 0.8743 |
+| BLCA | OmiTrans | protein → rna | ot_lr5e-5_lam1000 | 0.8613 | 0.0 |  | 1000.0 | 0.8701 |
+| BLCA | OmiTrans | rna → methyl | ot_lr5e-5_lam1000 | 0.815 | 0.0 |  | 1000.0 | 0.8177 |
+| BLCA | OmiTrans | rna → protein | ot_lr2e-4_lam10 | 1.0954 | 0.0002 |  | 10.0 | 1.1031 |
+| HNSC | OmiTrans | protein → rna | ot_lr5e-5_lam100 | 0.8801 | 0.0 |  | 100.0 | 0.8818 |
+| HNSC | OmiTrans | rna → methyl | ot_lr5e-5_lam1000 | 0.8539 | 0.0 |  | 1000.0 | 0.8682 |
+| HNSC | OmiTrans | rna → protein | ot_lr2e-4_lam1000 | 0.9734 | 0.0002 |  | 1000.0 | 0.9839 |
+| STAD | OmiTrans | protein → rna | ot_lr2e-4_lam100 | 0.9217 | 0.0002 |  | 100.0 | 0.9217 |
+| STAD | OmiTrans | rna → methyl | ot_lr2e-4_lam10 | 0.7274 | 0.0002 |  | 10.0 | 0.7346 |
+| STAD | OmiTrans | rna → protein | ot_lr1e-3_lam100 | 0.9678 | 0.001 |  | 100.0 | 0.9685 |
+| THCA | OmiTrans | protein → rna | ot_lr2e-4_lam100 | 0.8302 | 0.0002 |  | 100.0 | 0.8302 |
+| THCA | OmiTrans | rna → methyl | ot_lr5e-5_lam100 | 0.8161 | 0.0 |  | 100.0 | 0.8218 |
+| THCA | OmiTrans | rna → protein | ot_lr5e-5_lam10 | 0.8254 | 0.0 |  | 10.0 | 0.84 |

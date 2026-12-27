@@ -15,11 +15,11 @@ VENV="${MOCHI_VENV:-$ROOT/../.nmf/bin/activate}"
 export PYTHONUNBUFFERED=1 OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
 
 for coh in $COHORTS; do
-  out="results/current/mimir_fixed/$coh"
+  out="${MIMIR_ROOT:-results/current/mimir_fixed}/$coh"
   if [[ -f "$out/shared_best.pt" ]]; then echo "skip MIMIR $coh"; continue; fi
   echo "$(date) ===== MIMIR $coh ====="
   mkdir -p "$out"
-  "$PY" -u train_mimir.py --cohort "$coh" --gpu "$GPU" 2>&1 | tee "$out/train.log"
+  "$PY" -u train_mimir.py --cohort "$coh" --save_dir "$out" --gpu "$GPU" 2>&1 | tee "$out/train.log"
 done
 
 if [[ " $COHORTS " == *" brca "* ]]; then

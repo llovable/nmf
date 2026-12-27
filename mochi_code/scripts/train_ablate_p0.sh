@@ -49,7 +49,7 @@ print(f"cuda {torch.cuda.get_device_name(0)}  "
 PYCHK
 fi
 
-ROOT=results/current/lr_ctl
+ROOT="${CTL_ROOT:-results/current/lr_ctl}"
 if [[ "${DRY:-}" == "1" ]]; then
   : "${DRY_ROOT:?DRY=1 이면 DRY_ROOT 가 필요합니다}"
   ROOT="$DRY_ROOT"
@@ -115,7 +115,7 @@ eval_one() {
     return 0
   fi
   # 누수 수정 MIMIR (train_mimir.py). 표 S4 는 이 경로로 다시 평가한 것이다.
-  local mimir=results/current/mimir_fixed/$cohort
+  local mimir="${MIMIR_ROOT:-results/current/mimir_fixed}/$cohort"
   local clin_args=(--clinical "")
   [ "$cohort" = brca ] && clin_args=()
   echo "$(date) === eval $cond $cohort seed=$sd GPU=$gpu ==="

@@ -36,6 +36,8 @@ from train_gate import TripleSplitDataset
 N_PC = 30
 N_BOOT = 2000
 TASKS = ("ER", "HER2", "Basal", "LumAB", "Stage")
+# Grade (조직학적 등급 G3 대 G2) 는 병기 변수가 없는 LGG 용이다. --tasks Grade 로만 돈다.
+ALL_TASKS = TASKS + ("Grade",)
 
 
 def load_labels(path, samples):
@@ -64,6 +66,7 @@ def load_labels(path, samples):
     st[late] = 1.0
 
     return {
+        "Grade": col("neoplasm_histologic_grade").map({"G3": 1.0, "G2": 0.0}).to_numpy(float),
         "ER": col("ER_Status_nature2012").map({"Positive": 1.0, "Negative": 0.0}).to_numpy(float),
         "HER2": col("lab_proc_her2_neu_immunohistochemistry_receptor_status")
                  .map({"Positive": 1.0, "Negative": 0.0}).to_numpy(float),
@@ -99,6 +102,7 @@ def boot_ci(y, s, seed=0, n=N_BOOT):
 
 
 def main():
+    global TASKS
     ap = argparse.ArgumentParser()
     ap.add_argument("--data_dir", default=str(DATA_DIR / "gate_brca"))
     ap.add_argument("--clinical", default=str(CLINICAL_DIR / "BRCA_clinicalMatrix"))
@@ -110,7 +114,9 @@ def main():
     ap.add_argument("--runs", nargs="+", default=[
         f"MOCHI={RESULTS_DIR / 'lr_stage5c' / 'c2' / 'brca_s0' / 'nmf_tf_best.ckpt'}",
     ])
+    ap.add_argument("--tasks", nargs="+", default=list(TASKS), choices=list(ALL_TASKS))
     args = ap.parse_args()
+    TASKS = tuple(args.tasks)
 
     device = torch.device(f"cuda:{args.gpu}" if torch.cuda.is_available() else "cpu")
     if not torch.cuda.is_available():
@@ -206,7 +212,11 @@ def main():
                              "n_eval": int(ok_ev.sum()), "n_pos": int(yy.sum())})
             print(f"[{task}] imputed={tgt} done")
 
-    df = pd.DataFrame(rows)
+    # 병기 정보가 없는 암종(LGG 등)은 과제가 하나도 남지 않는다. 그때도 머리줄만 있는 표를 남긴다.
+    df = pd.DataFrame(rows, columns=["task", "imputed", "method", "auc", "ci_lo", "ci_hi",
+                                     "n_eval", "n_pos"])
+    if df.empty:
+        print("레이블이 충분한 하위과제가 없다. 빈 표를 저장한다.")
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     df.to_csv(out / "downstream_auc.tsv", sep="\t", index=False, float_format="%.4f")
