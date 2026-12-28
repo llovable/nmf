@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -215,6 +216,63 @@ def grade_table():
     return pd.DataFrame(rows)
 
 
+def _holm(p):
+    """Holm 보정 p 값 (입력 순서 유지)."""
+    p = np.asarray(p, float)
+    order = np.argsort(p)
+    adj = np.maximum.accumulate((len(p) - np.arange(len(p))) * p[order]).clip(max=1.0)
+    out = np.empty(len(p))
+    out[order] = adj
+    return out
+
+
+PAIRED_MECHS = ["block", "mcar", "mnar", "lod"]
+
+
+def paired_raw(s, models=None, other="MIMIR"):
+    """암종을 짝으로 한 검정 (n = 암종 수). 조건(기전 × 결측률)마다 암종별 층 평균 z-RMSE 의 세 시드 평균을
+    model − other 로 빼고, 차이의 평균과 t 분포 95% 구간, 짝 t 검정, Wilcoxon 부호순위 검정(정확, 양측)을 낸다.
+    Holm 보정은 모형별로 그 모형의 모든 조건(16개)에 대해 한다."""
+    rows = []
+    for a in (models or [FINAL, NORESID]):
+        part = []
+        for mech in PAIRED_MECHS:
+            for r in ([1.0] if mech == "block" else RATES):
+                p = pivot(s, mech, r, [a, other])
+                x = (p[a] - p[other]).to_numpy()
+                assert len(x) == len(COHS) and np.isfinite(x).all(), f"{a} {mech} {r}: 암종 값 빠짐"
+                lo, hi = stats.t.interval(0.95, len(x) - 1, x.mean(), stats.sem(x))
+                part.append({"model": a, "mechanism": mech, "rate": r, "n": len(x), "diff": x.mean(),
+                             "lo": lo, "hi": hi, "n_lower": int((x < 0).sum()),
+                             "p_t": stats.ttest_1samp(x, 0).pvalue,
+                             "p_w": stats.wilcoxon(x, method="exact").pvalue})
+        part = pd.DataFrame(part)
+        part["p_t_holm"] = _holm(part.p_t)
+        part["p_w_holm"] = _holm(part.p_w)
+        rows.append(part)
+    return pd.concat(rows, ignore_index=True)
+
+
+def fmt_p(v):
+    return "<0.001" if v < 0.001 else f"{v:.3f}"
+
+
+def paired_table(s, other="MIMIR"):
+    t = paired_raw(s, other=other)
+    sg = lambda v: ("+" if v >= 0 else "−") + f"{abs(v):.4f}"      # noqa: E731
+    return pd.DataFrame({
+        "Model": t.model.map(LABEL),
+        "Mechanism": t.mechanism.map({**MECH, "lod": "Detection-limit MNAR"}),
+        "Missing rate": [rate_label(m, r) for m, r in zip(t.mechanism, t.rate)],
+        "Cohorts": t.n,
+        f"Mean difference (model − {LABEL[other]})": t["diff"].map(sg),
+        "95% CI": [f"{sg(a)} to {sg(b)}" for a, b in zip(t.lo, t.hi)],
+        "Cohorts with model lower": t.n_lower,
+        "Paired t-test p": t.p_t.map(fmt_p), "Holm-adjusted p (t-test)": t.p_t_holm.map(fmt_p),
+        "Wilcoxon signed-rank p (exact)": t.p_w.map(fmt_p), "Holm-adjusted p (Wilcoxon)": t.p_w_holm.map(fmt_p),
+    })
+
+
 def long_table(s):
     t = s.copy()
     t["cohort"] = t.cohort.str.upper()
@@ -232,8 +290,8 @@ def sheets():
         ("G1_baseline_seeds", seeds_table(s),
          "Stage G. Stochastic baselines (MIMIR, PIMMS-DAE, OmicsNMF, OmiTrans; default settings) trained with three "
          "seeds, next to MOCHI. Layer-average test z-RMSE, mean ± SD over model seeds (mask seeds averaged first). "
-         "Seed 0 is the run used in the T* sheets; its MIMIR run seeded torch only and its PIMMS-DAE run was unseeded, "
-         "seeds 1 and 2 fix random, numpy and torch. " + src0),
+         "These three-seed means are the baseline values in the T1–T5 and E sheets. The seed-0 MIMIR run seeded torch "
+         "only and the seed-0 PIMMS-DAE run was unseeded; seeds 1 and 2 fix random, numpy and torch. " + src0),
         ("G1_seed_shift", seed_shift(per_seed),
          "Three-seed mean minus the seed-0 value of each stochastic baseline, over all cohorts, mechanisms and missing "
          "rates (layer average), and the SD over the three seeds."),
@@ -272,6 +330,14 @@ def sheets():
          "patients), used because LGG has no stage variable. AUROC with one layer imputed; single runs with 95% "
          "bootstrap interval (2,000 resamples), MOCHI variants as mean ± SD over three seeds. "
          "Source: results/ext/final_down_grade_lgg/downstream_auc.tsv."),
+        ("G5_paired_MOCHI_vs_MIMIR", paired_table(s),
+         "Paired tests across cohorts, MOCHI (and MOCHI w/o NMF residual) against MIMIR. The unit is the cohort (n = 8): "
+         "for each mechanism and missing rate the layer-average test z-RMSE, averaged over three training seeds, is "
+         "paired by cohort and the difference model − MIMIR is tested against zero; negative means the model is lower. "
+         "95% CI from the t distribution (7 d.f.); two-sided paired t-test and exact Wilcoxon signed-rank test. With "
+         "eight cohorts the smallest possible two-sided Wilcoxon p is 2/256 = 0.008, reached when all eight differences "
+         "have the same sign. Holm adjustment over the 16 conditions of each model; because of that floor no "
+         "Holm-adjusted Wilcoxon p can fall below 0.125. Source: same files as G1_baseline_seeds."),
         ("G_long", long_table(s),
          "All stage-G conditions in long form: cohort × method × mechanism × rate × layer, mean and SD over model seeds "
          "(same content as paper/final_ext/stage_g_long.tsv)."),

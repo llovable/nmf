@@ -3,10 +3,12 @@
 """확장 실험 표 묶음: paper/final_ext/MOCHI_results_tables_ext.xlsx 와 tables_md/.
 
   1) 여덟 암종 통합본(all8/, paper/final/make_tables.py 를 여덟 암종으로 돌린 것)의 시트를 그대로 옮긴다.
-     기존 세 암종의 행은 paper/final/MOCHI_results_tables.xlsx 와 같아야 하며, 끝에서 시트마다 대조한다.
+     벤치마크 시트(T1–T5)의 확률적 비교군(MIMIR, PIMMS-DAE, OmicsNMF, OmiTrans)은 학습 시드 세 개의 평균이다
+     (results/ext/_all3, scripts/merge_baseline_seeds.py). 기존 세 암종의 행은 그 네 방법의 값만 빼면
+     paper/final/MOCHI_results_tables.xlsx 와 같아야 하며, 끝에서 시트마다 대조한다.
   2) 새 실험 시트 E1–E6 (검출 한계형 MNAR, 그 조건의 7-arm 제거실험, 검사 분할 계수 상관,
      OmicsNMF·OmiTrans 공식 구현)를 덧붙인다. 수치는 ext_data.py 가 결과 파일에서 읽은 값이다.
-  3) 단계 G 시트 G1–G4, G_long (비교군 학습 시드 3개, 검출 한계형의 다른 정의, OmicsNMF·OmiTrans 격자 탐색,
+  3) 단계 G 시트 G1–G5, G_long (암종을 짝으로 한 MOCHI 대 MIMIR 검정 G5 포함; 비교군 학습 시드 3개, 검출 한계형의 다른 정의, OmicsNMF·OmiTrans 격자 탐색,
      LGG 등급 과제)을 덧붙인다. 수치는 stage_g_data.py 가 EXT_REPORT_ADD.md 와 같은 방식으로 읽은 값이다.
 실행:  python paper/final_ext/build_tables_ext.py        (먼저 all8/ 을 만들어 둔다. EXT_REPORT.md 참고)
 """
@@ -66,11 +68,13 @@ def new_sheets():
         ("E1_LOD_rate_curve", lod_curve(b),
          "Detection-limit MNAR (new). For each feature the lowest q fraction of observed test cells is masked "
          "(missingness.lod_mask; deterministic, one mask seed, 3 training seeds). Layer-average z-RMSE by missing rate; "
-         "Best = lowest method in the row. Source: results/ext/final_lod_<coh>/eval_summary.tsv, "
-         "results/ext/final_official_lod_<coh>/ (OmicsNMF, OmiTrans outside BRCA)."),
+         "MOCHI, MIMIR, PIMMS-DAE and OmicsNMF are means over 3 training seeds. "
+         "Best = lowest method in the row. Source: results/ext/seeds3/final_lod_<coh>/eval_summary.tsv, "
+         "results/ext/seeds3/final_official_lod_<coh>/ (OmicsNMF, OmiTrans outside BRCA)."),
         ("E2_LOD_by_layer", E.supp_lod_by_layer(b),
          "Detection-limit MNAR by layer (protein, RNA, methylation, average) and missing rate. "
-         "MOCHI variants: mean ± SD over 3 training seeds. Same sources as E1."),
+         "MOCHI variants and the stochastic baselines (MIMIR, PIMMS-DAE, OmicsNMF, OmiTrans): mean ± SD over 3 "
+         "training seeds. Same sources as E1."),
         ("E3_ablation_3mech", E.table_ablation(ctl),
          "Seven-arm NMF-channel ablation under block missingness (average of three layers), rank-based MNAR 30% and "
          "detection-limit MNAR 30%, mean over 3 training seeds. Sources: final_ctl_<coh>/eval_summary.tsv "
@@ -82,12 +86,12 @@ def new_sheets():
         ("E4b_wcorr_by_seed", w_all,
          "Same readout, one row per cohort × model × seed × split × layer (n = patients; min/max over components)."),
         ("E5_official_block", E.supp_official(b),
-         "OmicsNMF and OmiTrans (authors' code, default settings, one-to-one translation; mean over source layers) "
-         "against Ridge 1→1, block z-RMSE on test. BRCA from results/current/final_bench_brca; other cohorts trained "
-         "in this extension: results/ext/official/<coh>/, results/ext/final_official_<coh>/."),
+         "OmicsNMF and OmiTrans (authors' code, default settings, one-to-one translation; mean over source layers and "
+         "over 3 training seeds) against Ridge 1→1, block z-RMSE on test. "
+         "Source: results/ext/seeds3/final_bench_brca, results/ext/seeds3/final_official_<coh>/."),
         ("E6_official_cell30", official_cell(b),
          "Cell-wise z-RMSE at 30% (layer average) for the two official implementations next to Ridge 2→1, MIMIR and "
-         "MOCHI, under the three mechanisms."),
+         "MOCHI, under the three mechanisms. Means over 3 training seeds (Ridge 2→1 is deterministic)."),
     ]
 
 
@@ -113,32 +117,53 @@ def to_md(df):
     return "\n".join(out) + "\n"
 
 
+STOCH_COLS = {"MIMIR", "PIMMS-DAE", "OmicsNMF", "OmiTrans", "Δ vs MIMIR (MOCHI − MIMIR)"}
+
+
+def _mask_stochastic(d):
+    """확률적 비교군의 값을 지운 사본. 넓은 표는 그 방법의 열을, 긴 표(Method 열)는 그 방법의 행을 지운다.
+    한 칸만 채워진 설명 행도 뺀다 (비교군 시드 수를 적은 설명이 달라졌다)."""
+    d = d.copy()
+    h0 = next(i for i in range(len(d)) if (d.iloc[i] != "").sum() > 1)      # 머리글 행 (설명 행과 빈 행 다음)
+    hdr = d.iloc[h0].tolist()
+    for j, h in enumerate(hdr):
+        if h in STOCH_COLS:
+            d.iloc[h0 + 1:, j] = ""
+    if "Method" in hdr:
+        d = d[~d.iloc[:, hdr.index("Method")].isin(STOCH_COLS)]
+    return d[(d != "").sum(axis=1) > 1]
+
+
 def check_old(new_path):
-    """기존 세 암종 통합본의 모든 행이 새 통합본의 같은 시트에 그대로 있는지 센다."""
+    """기존 세 암종 통합본(paper/final, 비교군 시드 0 단일 실행)의 행이 새 통합본의 같은 시트에 있는지 센다.
+    새 통합본은 확률적 비교군이 세 시드 평균이라 그 값이 든 행은 달라진다. 그 네 방법의 값을 지우고 다시 세어,
+    나머지 값이 모두 그대로인지 확인한다."""
     old, new = pd.ExcelFile(OLD_XLSX), pd.ExcelFile(new_path)
     rows = []
+    key = lambda d: set(map(tuple, d.values.tolist()))  # noqa: E731
     for s in old.sheet_names:
         if s == "README":
             continue
         a = old.parse(s, header=None, dtype=str).fillna("")
         if s not in new.sheet_names:
-            rows.append((s, len(a), len(a), "sheet missing"))
+            rows.append((s, len(a), len(a), len(a), "sheet missing"))
             continue
         n = new.parse(s, header=None, dtype=str).fillna("")
-        key = lambda d: set(map(tuple, d.values.tolist()))  # noqa: E731
-        if a.shape[1] == n.shape[1]:
-            miss = len(key(a) - key(n))
-            how = "rows"
-        else:      # 암종이 열로 늘어난 시트: 기존 열(머리글 기준)의 값이 같은지 본다
+        how = "rows"
+        if a.shape[1] != n.shape[1]:      # 암종이 열로 늘어난 시트: 기존 열(머리글 기준)의 값이 같은지 본다
             ah, nh = a.iloc[0].tolist(), n.iloc[0].tolist()
             keep = [nh.index(h) for h in ah if h in nh]
             if len(keep) != len(ah):
-                rows.append((s, len(a), len(a), "columns differ"))
+                rows.append((s, len(a), len(a), len(a), "columns differ"))
                 continue
-            miss = len(key(a) - key(n.iloc[:, keep]))
+            n = n.iloc[:, keep]
+            n.columns = a.columns
             how = "rows on shared columns"
-        rows.append((s, len(a), miss, how))
-    return pd.DataFrame(rows, columns=["Sheet", "Rows in paper/final", "Rows not reproduced", "Compared"])
+        miss = len(key(a) - key(n))
+        miss_masked = len(key(_mask_stochastic(a)) - key(_mask_stochastic(n)))
+        rows.append((s, len(a), miss, miss_masked, how))
+    return pd.DataFrame(rows, columns=["Sheet", "Rows in paper/final", "Rows that differ",
+                                       "Rows that differ outside MIMIR, PIMMS-DAE, OmicsNMF, OmiTrans", "Compared"])
 
 
 def main():
@@ -157,7 +182,10 @@ def main():
     readme.append(["Scope", "(all sheets)",
                    "T* and Data_cohorts sheets: eight cohorts (BRCA, LUAD, KIRC from results/current; LGG, BLCA, HNSC, "
                    "STAD, THCA from results/ext), built by paper/final/make_tables.py with MOCHI_TABLES_COHS set to the "
-                   "eight cohorts. In those sheets 'MOCHI (full)' is the model with the NMF residual (c3)."])
+                   "eight cohorts. In those sheets 'MOCHI (full)' is the model with the NMF residual (c3). In the benchmark sheets "
+                   "(T1–T5, E1, E2, E5, E6) MIMIR, PIMMS-DAE, OmicsNMF and OmiTrans are means over three training seeds "
+                   "(results/ext/seeds3, scripts/merge_baseline_seeds.py); in paper/final/MOCHI_results_tables.xlsx they "
+                   "are the first run only. Biology, downstream and survival sheets (T8, T10–T13) use one MIMIR run."])
     wb.save(OUT)
 
     MD.mkdir(exist_ok=True)

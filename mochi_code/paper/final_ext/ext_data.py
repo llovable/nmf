@@ -7,6 +7,8 @@
   기존 세 암종  results/current/final_*_<coh>/
   새 다섯 암종  results/ext/final_*_<coh>/
   새 실험       results/ext/final_{lod,ctl_lod,official,official_lod,wcorr}*
+  벤치마크      results/ext/seeds3/final_{bench,lod,official,official_lod}_<coh>/  (scripts/merge_baseline_seeds.py)
+                위 폴더들의 시드 0 결과에 비교군 학습 시드 1, 2 를 합친 세 시드 요약. MOCHI 와 시드 없는 방법의 행은 원래 파일과 같다.
 """
 from pathlib import Path
 
@@ -37,6 +39,8 @@ LABEL = {
 }
 MECH_LABEL = {"mcar": "MCAR", "mnar": "Rank-based MNAR", "lod": "Detection-limit MNAR"}
 SOURCES = {}
+S3 = EXT / "seeds3"      # 확률적 비교군(MIMIR, PIMMS-DAE, OmicsNMF, OmiTrans)을 세 시드로 요약한 벤치마크
+STOCHASTIC = ["MIMIR", "PIMMS-DAE", "OmicsNMF-official", "OmiTrans-official"]
 
 
 def root(c):
@@ -75,16 +79,18 @@ def load_bench():
     frames = []
     for c in COHS:
         r = root(c)
-        d = _read(r / f"final_bench_{c}" / "eval_summary.tsv")
+        d = _read(S3 / f"final_bench_{c}" / "eval_summary.tsv")
+        if d is None:
+            raise FileNotFoundError(f"{S3}/final_bench_{c} 없음: scripts/merge_baseline_seeds.py 를 먼저 돌린다")
         e = _read(r / f"final_c3_{c}" / "eval_summary.tsv")
         e = e[e.method.isin(["MOCHI-resid", "MOCHI-resid:AE-only"])]
         parts = [d, e]
-        lod = _read(EXT / f"final_lod_{c}" / "eval_summary.tsv")
+        lod = _read(S3 / f"final_lod_{c}" / "eval_summary.tsv")
         if lod is not None:
             parts.append(lod)
         # OmicsNMF·OmiTrans 를 따로 평가한 암종 (BRCA 는 final_bench 안에 이미 있다)
         for sub in (f"final_official_{c}", f"final_official_lod_{c}"):
-            o = _read(EXT / sub / "eval_summary.tsv")
+            o = _read(S3 / sub / "eval_summary.tsv")
             if o is not None:
                 parts.append(o[o.method.isin(["OmicsNMF-official", "OmiTrans-official"])])
         d = _name(pd.concat(parts, ignore_index=True))
@@ -93,6 +99,8 @@ def load_bench():
     b = pd.concat(frames, ignore_index=True)
     b["z_sd"] = b[["z_mask_sd", "z_model_sd"]].fillna(0).pow(2).sum(1).pow(0.5)
     b.loc[b.n_model.fillna(1) <= 1, "z_sd"] = np.nan
+    bad = b[b.method.isin(STOCHASTIC) & (b.n_model != 3)]
+    assert bad.empty, f"세 시드가 아닌 비교군 행 {len(bad)}개"
     return b
 
 
@@ -136,8 +144,8 @@ def block_avg(b):
 
 
 def table_block(b):
-    SOURCES["Table II"] = ("final_bench_<coh>/, final_c3_<coh>/ eval_summary.tsv; OmicsNMF·OmiTrans (LUAD, KIRC, LGG): "
-                           "results/ext/final_official_<coh>/")
+    SOURCES["Table II"] = ("results/ext/seeds3/final_bench_<coh>/ (세 시드 요약), final_c3_<coh>/ eval_summary.tsv; "
+                           "OmicsNMF·OmiTrans (BRCA 외): results/ext/seeds3/final_official_<coh>/")
     return _wide(block_avg(b), BLOCK_ROWS)
 
 
@@ -153,7 +161,8 @@ def table_cell30(b):
         t = _wide(x[x.mechanism == mech], CELL_ROWS)
         t.insert(0, "Mechanism", [MECH_LABEL[mech]] + [""] * (len(t) - 1))
         parts.append(t)
-    SOURCES["Table III"] = "final_bench_<coh>/, final_c3_<coh>/ (MCAR, rank-based MNAR); results/ext/final_lod_<coh>/ (detection-limit)"
+    SOURCES["Table III"] = ("results/ext/seeds3/final_bench_<coh>/, final_c3_<coh>/ (MCAR, rank-based MNAR); "
+                            "results/ext/seeds3/final_lod_<coh>/ (detection-limit)")
     return pd.concat(parts, ignore_index=True)
 
 

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """원고 틀(paper/final/MOCHI_JBHI_manuscript_frame_261218.docx)을 복사해 여덟 암종 결과로 채운다.
 
-    python paper/final_ext/build_frame_docx.py   →  paper/final_ext/MOCHI_JBHI_manuscript_ext_261227.docx
+    python paper/final_ext/build_frame_docx.py   →  paper/final_ext/MOCHI_JBHI_manuscript_ext_261228.docx
 (261221 판은 단계 G 반영 전 원고 틀이다. 단계 G 수치는 stage_g_data.py 가 읽는다.)
 
 틀의 문단 번호를 기준으로 고친다 (틀이 바뀌면 이 스크립트도 맞춰야 한다). 표의 수치는 ext_data.py 가
@@ -26,7 +26,7 @@ import ext_data as X  # noqa: E402
 import stage_g_data as G  # noqa: E402
 
 FRAME = HERE.parent / "final" / "MOCHI_JBHI_manuscript_frame_261218.docx"
-OUT = HERE / "MOCHI_JBHI_manuscript_ext_261227.docx"
+OUT = HERE / "MOCHI_JBHI_manuscript_ext_261228.docx"
 FIG = HERE / "figures"
 F, N = X.FINAL, X.NORESID
 NAMES = {"brca": "breast invasive carcinoma", "luad": "lung adenocarcinoma", "kirc": "kidney renal clear-cell carcinoma",
@@ -278,11 +278,11 @@ def main():
                     "이에 맞춰 고쳤음. 블록 결측에서는 잔차 없는 쪽이 여덟 암종 모두에서 같거나 낮으므로(Table II) 주 모형 선택은 "
                     "재확인 필요. c2를 주 모형으로 되돌리려면 ext_data.py의 FINAL, NORESID 두 줄을 바꾸고 본문 문장을 다시 써야 함]",
                   memo=True)
-    add_after(q, "[단계 G 반영(2026-12-27): 비교군 학습 시드 3개, 검출 한계형의 다른 정의 3종, OmicsNMF·OmiTrans 격자 탐색, "
-                 "LGG 등급 과제를 III-D, III-E, IV-G, IV-I(새 절), V, 보충 표 S14–S17에 넣었음. 본문 표 II, III과 그림 2–4의 "
-                 "비교군 값은 기본 설정의 시드 0 단일 실행 그대로이고, 세 시드 평균과 탐색 후 값은 IV-I와 보충 표에만 있음. "
-                 "본문 표와 그림을 세 시드 평균으로 바꿀지, 탐색 후 OmicsNMF·OmiTrans를 본문 비교군으로 쓸지 결정 필요. "
-                 "초록과 기여 2의 “ridge regression or OmicsNMF”는 기본 설정 기준 문장임]", memo=True)
+    add_after(q, "[단계 G 반영(2026-12-27): 본문의 모든 표와 그림에서 확률적 비교군(MIMIR, PIMMS, OmicsNMF, OmiTrans)의 "
+                 "벤치마크 값은 학습 시드 세 개의 평균으로 바꿨음(Table II, III, 그림 2–4, 6과 본문 수치). 생물학 보존과 임상 "
+                 "과제(Table VII, VIII)의 MIMIR는 한 번 실행한 값이고 표 주석에 적었음. OmicsNMF·OmiTrans는 본문 표에 저자 기본 "
+                 "설정을 쓰고, 격자 탐색 후 값은 IV-I와 보충 표 S16에 실었음. 검출 한계형의 다른 정의 3종과 LGG 등급 과제도 "
+                 "III-E, IV-G, IV-I, 보충 표 S15, S17에 넣었음]", memo=True)
 
     # ---------------- 초록
     a = P[5].text
@@ -348,10 +348,10 @@ def main():
                     "(results/ext/logs/timing.tsv). 본문에 넣을지 결정 필요]", memo=True)
     set_text(P[45], P[45].text.replace("with the authors’ code and defaults ([ ])",
                                        f"with the authors’ code and defaults ({off_txt})").rstrip()
-             + " MIMIR, PIMMS, OmicsNMF and OmiTrans are stochastic. The main tables report one run of each at these "
-               "settings; Section IV-I repeats the comparison with three training seeds, and with OmicsNMF and OmiTrans "
-               "tuned on the validation split (a nine-point grid over learning rate and loss weight, selected per cohort "
-               "and translation pair).")
+             + " MIMIR, PIMMS, OmicsNMF and OmiTrans are stochastic and, like MOCHI, were trained with three seeds; "
+               "benchmark results are means over seeds. Because default settings may favour or handicap a baseline, "
+               "OmicsNMF and OmiTrans were also tuned on the validation split (a nine-point grid over learning rate and "
+               "loss weight, selected per cohort and translation pair; Section IV-I).")
     drop(P[46])
     set_text(P[48], P[48].text.replace(
         "(detection-limit MNAR; [ ])",
@@ -363,7 +363,8 @@ def main():
                "values before ranking, with three mask seeds.")
     drop(P[49])
     set_text(P[50], "Accuracy. The primary metric is z-RMSE: RMSE on masked cells in z-scored space, on which mean imputation "
-                    "scores about 1.0 under block and MCAR masking. For MOCHI we report mean ± SD over three training seeds.")
+                    "scores about 1.0 under block and MCAR masking. For MOCHI and the four stochastic baselines we report "
+                    "mean ± SD over three training seeds; the other baselines are deterministic.")
     set_text(P[51], "Component-level readout. With the target layer withheld, the agreement between predicted and true NMF "
                     "coefficients is measured by the Pearson correlation across test patients, averaged over the k components.")
     set_text(P[53], P[53].text.rstrip() + " Stage III+ versus I–II was available in seven cohorts (LGG has no stage "
@@ -373,7 +374,8 @@ def main():
     # ---------------- 결과
     drop(P[57])
     # A. 블록
-    set_text(P[60], "MOCHI values are mean ± SD over three training seeds. Lower is better; mean imputation scores about 1.0.")
+    set_text(P[60], "Values with ± are mean ± SD over three training seeds (MOCHI, MIMIR, PIMMS, OmicsNMF, OmiTrans); the "
+                    "other methods are deterministic. Lower is better; mean imputation scores about 1.0.")
     new_table(doc, T[1], X.table_block(b), pt=6.5, first_w=[1.25], bold_rows=[len(X.BLOCK_ROWS) - 1])
     set_text(P[61], f"Ridge regression has the lowest block error in {ridge_best} of {n_coh} cohorts (Table II, Fig. 2); "
                     f"Ridge 2→1 is {abs(d_fr.min()):.3f}–{abs(d_fr.max()):.3f} below MOCHI. Among the unified models, "
@@ -386,11 +388,12 @@ def main():
                        f"{rng(g.loc[f['off'], 'OmiTrans-official'])})." if off else ""))
     set_picture(P[62], FIG / "fig2_block.png")
     set_text(P[63], "Fig. 2. Block-missing translation error per cohort, method and target layer (test z-RMSE). Markers show the "
-                    "withheld layer; coloured bars behind MOCHI markers: SD over training seeds. Dashed line: mean imputation.")
+                    "withheld layer; horizontal bars behind markers: SD over training seeds. Dashed line: mean imputation.")
     drop(P[64])
     # B. 칸
-    set_text(P[67], "MOCHI values are mean ± SD over training and mask seeds (training seeds only for detection-limit MNAR, whose "
-                    "mask is deterministic). Abbreviations: MCAR, missing completely at random; MNAR, missing not at random; "
+    set_text(P[67], "Values with ± are mean ± SD over training and mask seeds (training seeds only for detection-limit MNAR, "
+                    "whose mask is deterministic); methods without ± are deterministic and their mask-seed SD is not shown. "
+                    "Abbreviations: MCAR, missing completely at random; MNAR, missing not at random; "
                     "AE, autoencoder.")
     t3 = X.table_cell30(b)
     k = len(X.CELL_ROWS)
@@ -502,7 +505,8 @@ def main():
     ag = X._seedmean(amp, ["cohort"], "pathway_r").pivot(index="cohort", columns="method", values="pathway_r").reindex(X.COHS)
     sg = X._seedmean(amp, ["cohort"], "pathway_sd_ratio").pivot(index="cohort", columns="method",
                                                               values="pathway_sd_ratio").reindex(X.COHS)
-    set_text(P[95], "MOCHI rows are means over three seeds. An SD ratio of 1 means that the imputed pathway scores have the same "
+    set_text(P[95], "MOCHI rows are means over three seeds; MIMIR is from one training run and Ridge 2→1 is deterministic. "
+                    "An SD ratio of 1 means that the imputed pathway scores have the same "
                     "spread as the true scores. Abbreviations: ARI, adjusted Rand index; SD, standard deviation.")
     set_text(P[96], f"Pathway-score ordering is preserved best by MIMIR or Ridge 2→1: MOCHI's Spearman correlation is below "
                     f"MIMIR's in {int((ag[F] < ag['MIMIR']).sum())} of {n_coh} cohorts ({srng(ag[F] - ag['MIMIR'])}) (Table VII). "
@@ -519,7 +523,8 @@ def main():
     for key, lab in X.CLIN_COLS:
         tc.loc[lgg[0], lab] = f"{gr[key]:.3f}"
     new_table(doc, T[7], tc, pt=7.5, first_w=[0.6, 0.55, 1.75])
-    set_text(P[99], "Oracle, measured RNA block. MOCHI values are means over three seeds. Task labels give positives/evaluated "
+    set_text(P[99], "Oracle, measured RNA block. MOCHI values are means over three seeds; MIMIR is from one training run. "
+                    "Task labels give positives/evaluated "
                     "patients or the number of events. The LGG classification task is histological grade (G3 versus G2) "
                     "because LGG has no stage variable. Abbreviations: AUROC, area under the receiver operating characteristic "
                     "curve; ER, estrogen receptor; HER2, human epidermal growth factor receptor 2.")
@@ -542,24 +547,64 @@ def main():
 
     # I. 민감도 분석 (단계 G)
     sh = G.seed_shift(gps).set_index("Method")
-    mn3 = [G.nbest(gs, "mnar", r, [F]) for r in (0.3, 0.5, 0.7, 0.9)]
-    on3 = [G.nbest(gs, "lod", r, ["OmicsNMF-official"]) for r in (0.3, 0.5, 0.7)]
-    rd3 = [G.nbest(gs, "lod", r, G.RIDGE) for r in (0.3, 0.5, 0.7)]
     m3s = G.pivot(gs, "mcar", 0.3)
     h2 = next(x.style for x in P if x.style.name == "Heading 2")       # 이름으로는 찾지 못해 스타일 객체를 넘긴다
     q = add_after(P[102], "I. Sensitivity analyses", style=h2)
+    mimir30 = diff("mcar", 0.3, F, "MIMIR").reindex(X.COHS)      # IV-B 와 같은 값(요약 파일)을 쓴다
+    x30 = gs[(gs.mechanism == "mcar") & np.isclose(gs.rate, 0.3) & (gs.modality == "avg") & gs.method.isin([F, "MIMIR"])]
+    sd30 = x30.pivot(index="cohort", columns="method", values="sd").reindex(X.COHS).max(axis=1)
+    ratio30 = mimir30.abs() / sd30
+    bsd = X.block_avg(b).pivot(index="cohort", columns="method", values="sd").reindex(X.COHS)
+    k_blk = int((d_fm.abs() <= bsd[F]).sum())
+    claim(ratio30.min() > 2, f"MCAR 30%: |MOCHI − MIMIR| is more than twice the larger seed SD in every cohort (min ratio {ratio30.min():.2f})")
     q = add_after(q,
-                  "Baseline seeds. Training MIMIR, PIMMS, OmicsNMF and OmiTrans with three seeds instead of one moves their "
-                  f"layer-average error by at most {sh['Max |shift|'].max():.3f} over all cohorts, mechanisms and missing rates "
-                  f"({sh.loc['MIMIR', 'Max |shift|']:.3f} for MIMIR, {sh.loc['PIMMS-DAE', 'Max |shift|']:.3f} for PIMMS, "
-                  f"{sh.loc['OmiTrans', 'Max |shift|']:.3f} for OmiTrans and {sh.loc['OmicsNMF', 'Max |shift|']:.3f} for OmicsNMF), "
-                  f"and the median SD over seeds is {sh['Median seed SD'].min():.3f}–{sh['Median seed SD'].max():.3f} "
-                  "(Supplementary Table S14). With three-seed means the comparison is unchanged: Ridge 2→1 is the best block "
-                  f"translator in all {n_coh} cohorts; at 30% and 50% MCAR MOCHI is below every baseline in all {n_coh} "
-                  f"({srng(m3s[F] - m3s['MIMIR'])} against MIMIR at 30%); under rank-based MNAR MIMIR is best at 10% and MOCHI is "
-                  f"best in {mn3[0]}, {mn3[1]}, {mn3[2]} and {mn3[3]} of {n_coh} cohorts at 30%, 50%, 70% and 90%; and under "
-                  f"detection-limit MNAR MOCHI is best in no cohort at 30–70%, where OmicsNMF is best in {on3[0]}, {on3[1]} and "
-                  f"{on3[2]} cohorts and ridge regression in {rd3[0]}, {rd3[1]} and {rd3[2]}.", style=P[102].style)
+                  "Seed variability of the baselines. Over all cohorts, mechanisms and missing rates, the SD of the "
+                  "layer-average error across the three training seeds has a median of "
+                  f"{sh.loc['MIMIR', 'Median seed SD']:.3f} for MIMIR, {sh.loc['PIMMS-DAE', 'Median seed SD']:.3f} for PIMMS, "
+                  f"{sh.loc['OmiTrans', 'Median seed SD']:.3f} for OmiTrans and {sh.loc['OmicsNMF', 'Median seed SD']:.3f} for "
+                  f"OmicsNMF, and a single run differs from the three-seed mean by at most {sh.loc['MIMIR', 'Max |shift|']:.3f}, "
+                  f"{sh.loc['PIMMS-DAE', 'Max |shift|']:.3f}, {sh.loc['OmiTrans', 'Max |shift|']:.3f} and "
+                  f"{sh.loc['OmicsNMF', 'Max |shift|']:.3f} (Supplementary Table S14). At 30% MCAR the difference between "
+                  f"MOCHI and MIMIR ({srng(mimir30)} across cohorts) is {ratio30.min():.1f} to {ratio30.max():.1f} times the "
+                  "larger seed SD of the two models in the same cohort. In block translation this is not the case: "
+                  f"the difference ({srng(d_fm)}) is within one "
+                  f"seed SD of MOCHI in {k_blk} of {n_coh} cohorts, so the order of the two unified models under block "
+                  "missingness is not resolved in those cohorts.", style=P[102].style)
+    # 암종을 짝으로 한 검정 (MOCHI − MIMIR, n = 8). 문장에 고정한 구분은 아래 claim 으로 확인한다.
+    pt = G.paired_raw(gs).set_index(["model", "mechanism", "rate"])
+    pf = pt.loc[F]
+    sig = pf[pf.p_t_holm < 0.05]
+    low = [("mcar", r) for r in (0.3, 0.5, 0.7, 0.9)] + [("mnar", r) for r in (0.3, 0.5, 0.7, 0.9)] + [("lod", 0.1)]
+    high = [("mnar", 0.1), ("lod", 0.5), ("lod", 0.7)]
+    nsig = [("mcar", 0.1), ("lod", 0.3), ("lod", 0.9)]
+    claim(set(sig.index) == set(low + high), "paired tests: Holm-significant conditions are the twelve named in the text")
+    claim((pf.loc[low, "n_lower"] == n_coh).all() and (pf.loc[low, "diff"] < 0).all(), "paired tests: MOCHI lower in all cohorts in the nine 'lower' conditions")
+    claim((pf.loc[high, "n_lower"] == 0).all(), "paired tests: MOCHI higher in all cohorts in the three 'higher' conditions")
+    claim(np.allclose(pf.loc[low + high, "p_w"], 2 / 2 ** n_coh), "paired tests: Wilcoxon p at its floor wherever all cohorts agree in sign")
+    claim(pf.loc[nsig, "p_t"].min() > 0.05, "paired tests: the three non-significant conditions have unadjusted p > 0.05")
+    pb, nb_ = pf.loc[("block", 1.0)], pt.loc[(N, "block", 1.0)]
+    claim(pb.p_t < 0.05 <= pb.p_t_holm and nb_.p_t > 0.05, "paired tests, block: MOCHI p < 0.05 unadjusted only; model without residual not significant")
+
+    def rng_(keys):
+        v = pf.loc[keys, "diff"]
+        return f"{X.sgn(v.max(), 3)} to {X.sgn(v.min(), 3)}" if v.max() < 0 else f"{X.sgn(v.min(), 3)} to {X.sgn(v.max(), 3)}"
+    q = add_after(q,
+                  f"Paired tests across cohorts. We took the cohort as the unit (n = {n_coh}), paired the three-seed mean "
+                  "layer-average errors of MOCHI and MIMIR by cohort, and tested the difference with a two-sided paired "
+                  "t-test, adjusting by Holm's method over the 16 combinations of mechanism and missing rate "
+                  "(Supplementary Table S18). MOCHI is lower than MIMIR in all cohorts under MCAR at 30–90% (mean difference "
+                  f"{rng_(low[:4])}), under rank-based MNAR at 30–90% ({rng_(low[4:8])}) and under detection-limit MNAR at 10% "
+                  f"({X.sgn(pf.loc[('lod', 0.1), 'diff'], 3)}), and higher in all cohorts under rank-based MNAR at 10% "
+                  f"({X.sgn(pf.loc[('mnar', 0.1), 'diff'], 3)}) and detection-limit MNAR at 50% and 70% "
+                  f"({X.sgn(pf.loc[('lod', 0.5), 'diff'], 3)} and {X.sgn(pf.loc[('lod', 0.7), 'diff'], 3)}); these twelve "
+                  f"differences remain significant after adjustment (adjusted p ≤ {sig.p_t_holm.max():.3f}). The differences at "
+                  "10% MCAR and at 30% and 90% detection-limit MNAR are not significant (unadjusted p ≥ "
+                  f"{pf.loc[nsig, 'p_t'].min():.3f}). Under block missingness MOCHI is higher than MIMIR by {pb['diff']:.3f} "
+                  f"(95% CI {pb.lo:.3f} to {pb.hi:.3f}; p = {pb.p_t:.3f} unadjusted, {pb.p_t_holm:.3f} adjusted), and the model "
+                  f"without the NMF residual does not differ from MIMIR ({X.sgn(nb_['diff'], 3)}, p = {nb_.p_t:.3f}). The exact "
+                  f"Wilcoxon signed-rank test agrees in direction, but with {n_coh} cohorts its smallest attainable two-sided "
+                  f"p is {2 / 2 ** n_coh:.3f}, the value it takes in each of the twelve conditions, so it cannot pass the same "
+                  "adjustment.", style=P[102].style)
     alt = G.LODS[1:]
     gap = G.lod_gap(gs).set_index(["Definition", "Missing rate"])["Mean difference"]
     g50 = pd.Series([gap[(G.MECH[m], "50%")] for m in G.LODS])
@@ -610,8 +655,9 @@ def main():
              "Generalisation. The conclusions drawn on the three development cohorts held on five cohorts that played no part "
              "in model design or tuning: MOCHI is the most accurate cell-wise imputer at moderate MCAR rates and, with the NMF "
              "residual, at 30–90% rank-based MNAR; ridge regression remains the best block translator; and softImpute on the "
-             "concatenated matrix takes over at 70% MCAR and above. One earlier statement does not hold for the final model: "
-             "in block translation MOCHI is slightly behind MIMIR rather than tied with it.")
+             "concatenated matrix takes over at 70% MCAR and above. One earlier statement needs qualifying for the final "
+             f"model: in block translation MOCHI is behind MIMIR in {int((d_fm > 0).sum())} of {n_coh} cohorts rather than "
+             f"tied with it, although the difference is within one seed SD of MOCHI in {k_blk} cohorts (Section IV-I).")
     q = add_after(P[104],
                   "Dependence on the missingness mechanism. The detection-limit experiment shows that a result obtained with "
                   "one MNAR simulation should not be generalised. When all values below a feature-wise threshold are removed, "
@@ -635,14 +681,15 @@ def main():
                      "completion of the concatenated layers. If low values are suspected to be censored, a cross-layer "
                      "regression should be evaluated alongside.")
     q = add_after(q, "Limitations. All cohorts are TCGA tumours with the same three assays and feature panels; both MNAR "
-                     "mechanisms are simulations; the main tables report the stochastic baselines from a single run, with "
-                     "three-seed means in the supplement; the noisy-boundary rule was run with one preset noise level; "
+                     "mechanisms are simulations and the noisy-boundary rule was run with one preset noise level; three "
+                     "training seeds give only a coarse estimate of seed variability; the biological and clinical "
+                     "analyses use one MIMIR run; "
                      + ("" if len(off) == n_coh else f"OmicsNMF and OmiTrans were run on {off_txt} only; ")
                      + "clinical tasks are small and several are uninformative.")
     add_after(q, "[논의는 결과 수치에 맞춘 초안. 검출 한계형에서 Ridge가 앞서는 이유는 확인하지 않은 해석이므로 단정하지 않았음. "
                  "틀에 있던 SAC 한계점 네 가지(암종 수, MNAR 기전 1종, OmicsNMF·OmiTrans의 BRCA 한정, 계수 예측 상관의 학습 배치 평가)는 "
                  "이번 실험으로 해소되어 한계점에서 뺐음. "
-                 "비교군 시드 1개 한계는 단계 G(시드 3개)로 실행은 끝났고, 본문 표에 반영하면 이 문장도 뺄 수 있음]", memo=True)
+                 "비교군 시드 1개 한계는 단계 G(시드 3개)를 본문 표에 반영해 뺐음]", memo=True)
     set_text(P[106],
              "MOCHI handles block and cell-wise missingness in one network and, across eight TCGA cohorts, is the most accurate "
              "method for cell-wise imputation at moderate MCAR rates and under rank-based MNAR, but not for block translation, "
@@ -666,10 +713,11 @@ def main():
         ["Table S11", "MIMIR before and after the split fix", "xlsx S_MIMIR_leak; results/ext/mimir_fixed/leak_check.tsv"],
         ["Table S12", "Error on the original scale", "xlsx T4_block_raw_metrics"],
         ["Table S13", "Coefficient agreement by model, split and layer", "xlsx E4_wcorr_summary, E4b_wcorr_by_seed"],
-        ["Table S14", "Stochastic baselines with three training seeds", "xlsx G1_baseline_seeds, G1_seed_shift, G1_best_3seed"],
+        ["Table S14", "Seed variability of the stochastic baselines", "xlsx G1_baseline_seeds, G1_seed_shift, G1_best_3seed"],
         ["Table S15", "Detection-limit MNAR under four definitions", "xlsx G2_lod_definitions_best, G2_lod_definitions_mean8, G2_lod_MOCHI_vs_Ridge, G2_lod_masked_fraction"],
         ["Table S16", "OmicsNMF and OmiTrans after hyperparameter search", "xlsx G3_tuning_selection, G3_tuned_vs_default, G3_best_tuned"],
         ["Table S17", "LGG histological grade task, all imputed layers", "xlsx G4_LGG_grade"],
+        ["Table S18", "Paired tests across cohorts, MOCHI against MIMIR", "xlsx G5_paired_MOCHI_vs_MIMIR"],
     ], columns=["Table", "Title", "Source"])
     new_table(doc, T[8], S, pt=7.5, first_w=[0.7, 2.6])
     set_text(P[108], "[보충자료도 14쪽 한도에 포함되므로 일부는 저장소 공개 자료로 돌려야 할 수 있음. JBHI 규정 확인 필요. "

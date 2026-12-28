@@ -1,19 +1,19 @@
-Sheet	Rows in paper/final	Rows not reproduced	Compared
-T1_block_zRMSE	15	0	rows
-T1_block_numeric	15	0	rows
-T2_cell30_zRMSE	27	0	rows
-T3_cell_rate_curve	33	0	rows
-T4_block_raw_metrics	72	0	rows
-T5_fusion_contribution	33	0	rows
-T6_cell_ladder	18	0	rows
-T7_nmf_ablation_block	15	0	rows
-T7b_nmf_ablation_cell30	9	0	rows
-T8_nmf_ablation_biology	24	0	rows
-T9_nsweep	13	0	rows
-T10_biology_amplitude	25	0	rows
-T11_biology_full	66	0	rows
-T12_downstream_AUROC	24	0	rows
-T13_survival_Cindex	27	0	rows
-T14_val_residual	27	0	rows
-S_MIMIR_leak	11	0	rows
-Data_cohorts	6	0	rows
+Sheet	Rows in paper/final	Rows that differ	Rows that differ outside MIMIR, PIMMS-DAE, OmicsNMF, OmiTrans	Compared
+T1_block_zRMSE	15	13	0	rows
+T1_block_numeric	15	12	0	rows
+T2_cell30_zRMSE	27	24	0	rows
+T3_cell_rate_curve	33	30	0	rows
+T4_block_raw_metrics	72	24	0	rows
+T5_fusion_contribution	33	30	0	rows
+T6_cell_ladder	18	0	0	rows
+T7_nmf_ablation_block	15	0	0	rows
+T7b_nmf_ablation_cell30	9	0	0	rows
+T8_nmf_ablation_biology	24	0	0	rows
+T9_nsweep	13	0	0	rows
+T10_biology_amplitude	25	0	0	rows
+T11_biology_full	66	0	0	rows
+T12_downstream_AUROC	24	0	0	rows
+T13_survival_Cindex	27	0	0	rows
+T14_val_residual	27	0	0	rows
+S_MIMIR_leak	11	0	0	rows
+Data_cohorts	6	0	0	rows

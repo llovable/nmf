@@ -31,6 +31,7 @@ OUT = ROOT / "paper" / "final"
 #   results/ext/ 의 같은 구조 결과를 읽어 같은 표를 "X_" 접두어와 "Table E…" 번호로 따로 만든다.
 #   본문 세 코호트의 표·그림·엑셀은 건드리지 않는다.
 #   MOCHI_TABLES_COHS="lgg blca"  코호트 지정,  MOCHI_TABLES_RES=…  결과 뿌리,  MOCHI_TABLES_OUT=…  출력 폴더(시험용)
+#   MOCHI_TABLES_BASELINE_SEEDS=3  결과 뿌리의 벤치마크가 비교군 세 시드 요약일 때(results/ext/_all3) 표 설명을 그에 맞춘다
 EXT = os.environ.get("MOCHI_TABLES_MODE", "") == "ext"
 PREFIX = "X_" if EXT else ""
 FIG_SUFFIX = "_ext" if EXT else ""
@@ -195,7 +196,10 @@ if bench is not None:
     t1 = t1.rename(columns={"cohort": "Cohort", "missing": "Missing block"})
     add("T1_block_zRMSE", t1,
         "Block (whole-omics) missingness, test split. z-RMSE on the held-out block (1.0 = mean imputation). "
-        "mean ± SD over 3 training seeds for MOCHI variants; single run for baselines. Lower is better.",
+        + ("mean ± SD over 3 training seeds for MOCHI variants and for the stochastic baselines (MIMIR, PIMMS-DAE, "
+         "OmicsNMF, OmiTrans); the other baselines are deterministic. Lower is better."
+         if os.environ.get("MOCHI_TABLES_BASELINE_SEEDS") == "3" else
+         "mean ± SD over 3 training seeds for MOCHI variants; single run for baselines. Lower is better."),
         "Table 1. Block-missing translation error (z-RMSE, test).")
 
     t1n = b.pivot_table(index=["cohort", "missing"], columns="method", values="z_rmse")

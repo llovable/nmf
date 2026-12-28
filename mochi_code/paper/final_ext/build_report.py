@@ -151,13 +151,13 @@ def main():
     off = sorted(set(b[b.method == "OmicsNMF-official"].cohort), key=COHS.index)
 
     P("# MOCHI 추가 실험 보고서 (JBHI 확장)\n")
-    P(f"작성 2026-12-21, 단계 G 반영 2026-12-27. 이 문서는 `paper/final_ext/build_report.py`가 결과 파일을 읽어 만든다. "
+    P(f"작성 2026-12-21, 단계 G 반영 2026-12-27, 암종 짝 검정 추가 2026-12-28. 이 문서는 `paper/final_ext/build_report.py`가 결과 파일을 읽어 만든다. "
       "수치는 모두 이번에 실행해 나온 파일의 값이고, 절마다 출처 경로를 적었다. 해석은 8절에 따로 모았다.\n")
-    P("1–6절의 비교군 값은 기본 설정의 시드 0 단일 실행이다. 그 뒤에 돌린 단계 G(비교군 학습 시드 3개, 검출 한계형의 "
-      "다른 정의, OmicsNMF·OmiTrans 격자 탐색, LGG 등급 과제)의 표는 `EXT_REPORT_ADD.md`에 있고, 이 문서에는 "
-      "1절 요약 끝, 7절, 9절, 10절에 그 결과를 반영했다.\n")
-    P("이름 규칙: **MOCHI** = NMF 잔차를 포함한 최종 모형(결과 파일의 `MOCHI-resid`, c3). "
-      "**MOCHI w/o residual** = 잔차 없는 모형(결과 파일의 `MOCHI`, c2). 2026-12-20 결정을 따랐다.\n")
+    P("벤치마크(블록, MCAR, 순위 MNAR, 검출 한계형)의 확률적 비교군(MIMIR, PIMMS-DAE, OmicsNMF, OmiTrans) 값은 "
+      "학습 시드 세 개의 평균이다 (`results/ext/seeds3/`, `scripts/merge_baseline_seeds.py`가 시드 0 결과에 단계 G의 "
+      "시드 1, 2를 합쳐 만든다). MOCHI 계열과 시드가 없는 방법의 값은 12월 21일 판과 같다. OmicsNMF·OmiTrans는 저자 기본 "
+      "설정이다. 생물학 보존과 임상 과제의 MIMIR는 한 번 실행한 값이다. 단계 G의 나머지 결과(시드별 변동, 검출 한계형의 "
+      "다른 정의, 격자 탐색, LGG 등급 과제)는 `EXT_REPORT_ADD.md`에 있고 1절 끝에 요약했다.\n")
 
     # ---- 1. 요약
     P("## 1. 요약\n")
@@ -200,11 +200,16 @@ def main():
         return G.pivot(gs, mech, rate)[m].mean()
     gr = G.load_grade()
     gr = gr[gr.imputed == "rna"].groupby("base").auc.mean()
+    pr = G.paired_raw(gs, [F]).set_index(["mechanism", "rate"])
+    sig = pr[pr.p_t_holm < 0.05]
+    blk = pr.loc[("block", 1.0)]
+    P(f"- 암종을 짝으로 한 검정(MOCHI − MIMIR, n = 8, 12월 28일 추가, 5.12절): 16개 조건 중 짝 t 검정이 Holm 보정 뒤에도 "
+      f"유의한 조건은 {len(sig)}개이고, 그중 MOCHI가 낮은 조건이 {int((sig['diff'] < 0).sum())}개, 높은 조건이 "
+      f"{int((sig['diff'] > 0).sum())}개다. 블록은 MOCHI가 {blk['diff']:.3f} 높고 p = {blk.p_t:.3f}(보정 전), "
+      f"{blk.p_t_holm:.3f}(보정 후)이다.")
     P("\n단계 G (12월 22일 실행, 표는 `EXT_REPORT_ADD.md`):\n")
-    P(f"- 비교군 학습 시드 3개: 시드 0 값 대비 세 시드 평균의 이동은 최대 {shf['Max |shift|'].max():.3f} (OmicsNMF), MIMIR는 최대 "
-      f"{shf.loc['MIMIR', 'Max |shift|']:.3f}이다. 세 시드 평균으로 세면 블록은 Ridge 2→1이 "
-      f"{G.nbest(gs, 'block', 1.0, ['Ridge-2to1'])}개 암종에서 최저, MCAR 30/50%는 MOCHI 계열(잔차 포함 또는 없음)이 "
-      f"{mc3[0]}/{mc3[1]}개 암종에서 최저, 순위 MNAR 30/50/70/90%는 최종 모형이 {'/'.join(map(str, mn3))}개 암종에서 최저다.")
+    P(f"- 비교군의 시드 변동: 세 시드 평균과 시드 0 단일 값의 차이는 최대 {shf['Max |shift|'].max():.3f} (OmicsNMF), MIMIR는 최대 "
+      f"{shf.loc['MIMIR', 'Max |shift|']:.3f}이다. 시드 SD의 중앙값은 방법별로 {shf['Median seed SD'].min():.3f}–{shf['Median seed SD'].max():.3f}이다.")
     P(f"- 검출 한계형의 다른 정의 세 가지(층 전체 기준값, 학습 분할 기준값, 확률적 경계): 네 정의 모두 30–70%에서 최종 모형이 "
       + ("최저인 암종은 없다." if alt0 == 0 else f"최저인 암종은 많아야 {alt0}개다."))
     P(f"- OmicsNMF·OmiTrans 격자 탐색: 탐색 후 OmicsNMF의 여덟 암종 평균 z-RMSE는 블록 {m8('block', 1.0, 'OmicsNMF-official'):.3f} → "
@@ -216,7 +221,7 @@ def main():
 
     # ---- 2. 실행
     P("## 2. 실행 환경과 명령\n")
-    P(f"- 브랜치 `{branch}`, 기준 커밋 `{head}`. 이번 작업은 커밋하지 않은 작업 트리 상태다. 푸시하지 않았다.")
+    P(f"- 브랜치 `{branch}`, 기준 커밋 `{head}`. 이 보고서는 그 커밋 위의 작업 트리에서 만들었다. 푸시하지 않았다.")
     P("- GPU: 1번(RTX A6000)만 사용. 0번은 다른 사용자의 작업이 쓰고 있었다.")
     P("- 단계 C, E는 tmux(`mochi_ext`, `mochi_e`)에서 돌렸다. 단계 D의 평가(약 9분)는 tmux가 아니라 세션 백그라운드로 돌렸다.")
     P("- 로그: `results/ext/logs/` (단계별 소요 시간은 `timing.tsv`).\n")
@@ -229,8 +234,11 @@ def main():
     P('R=results/current LOD_OUT=results/ext COHORTS="brca luad kirc"          GPU=1 bash scripts/eval_final.sh lod')
     P("# 단계 E: 계수 상관, OmicsNMF·OmiTrans (tmux)")
     P("tmux new -s mochi_e 'GPU=1 bash scripts/run_stage_e.sh'")
+    P("# 단계 G: 비교군 시드 1·2, 검출 한계형의 다른 정의, 격자 탐색, LGG 등급 (tmux)")
+    P("tmux new -s mochi_g 'GPU=1 bash scripts/run_stage_g.sh grade seeds lodvar'; GPU=1 TH=4 bash scripts/run_stage_g.sh grid tuned")
+    P("python scripts/merge_baseline_seeds.py                      # 비교군 세 시드 요약 → results/ext/seeds3, _all3")
     P("# 단계 F: 표, 그림, 원고 틀, 이 보고서")
-    P('MOCHI_TABLES_COHS="brca luad kirc lgg blca hnsc stad thca" MOCHI_TABLES_RES=results/ext/_all \\')
+    P('MOCHI_TABLES_COHS="brca luad kirc lgg blca hnsc stad thca" MOCHI_TABLES_RES=results/ext/_all3 MOCHI_TABLES_BASELINE_SEEDS=3 \\')
     P("  MOCHI_TABLES_OUT=paper/final_ext/all8 python paper/final/make_tables.py")
     P("python paper/final_ext/build_tables_ext.py && python paper/final_ext/ext_figs.py")
     P("python paper/final_ext/build_frame_docx.py && python paper/final_ext/build_report.py")
@@ -374,10 +382,22 @@ def main():
     P("출처: `results/ext/mimir_fixed/leak_check.tsv` (`scripts/check_mimir_split_ext.py`).\n")
     P(to_md(pd.read_csv(X.EXT / "mimir_fixed" / "leak_check.tsv", sep="\t")))
 
+    P("### 5.12 암종을 짝으로 한 검정 (MOCHI 대 MIMIR)\n")
+    P("출처: 5.1–5.3과 같은 결과 파일, 계산은 `stage_g_data.paired_raw`. xlsx `G5_paired_MOCHI_vs_MIMIR`. "
+      "12월 28일에 추가했고 새로 돌린 실험은 없다.\n")
+    P("단위는 암종(n = 8)이다. 조건(기전 × 결측률)마다 암종별 층 평균 z-RMSE(세 시드 평균)를 짝지어 모형 − MIMIR의 차이를 0과 "
+      "비교했다. 음수면 모형이 낮다. 구간은 t 분포(자유도 7) 95% 구간, 검정은 양측 짝 t 검정과 정확 Wilcoxon 부호순위 검정이다. "
+      "Holm 보정은 모형별로 16개 조건에 대해 했다. 암종이 8개면 Wilcoxon의 양측 p는 0.008(= 2/256)보다 작아질 수 없고, "
+      "그래서 Holm 보정 뒤에는 0.125 아래로 내려가지 않는다.\n")
+    P(to_md(G.paired_table(gs)))
+    P("")
+
     # ---- 6. 대조
     P("## 6. 기존 표와의 대조\n")
-    P("`paper/final/MOCHI_results_tables.xlsx`의 각 시트 행이 `paper/final_ext/MOCHI_results_tables_ext.xlsx`의 같은 시트에 "
-      "글자 그대로 있는지 센 결과 (`paper/final_ext/check_old_tables.tsv`):\n")
+    P("`paper/final/MOCHI_results_tables.xlsx`(세 암종, 비교군은 시드 0 단일 실행)의 각 시트 행이 "
+      "`paper/final_ext/MOCHI_results_tables_ext.xlsx`의 같은 시트에 글자 그대로 있는지 센 결과다 "
+      "(`paper/final_ext/check_old_tables.tsv`). 새 엑셀은 확률적 비교군이 세 시드 평균이라 벤치마크 시트(T1–T5)에서 그 값이 든 "
+      "행이 달라진다. 넷째 열은 그 네 방법의 값을 지우고 다시 센 것으로, 0이면 나머지 값이 모두 그대로라는 뜻이다.\n")
     P(to_md(pd.read_csv(HERE / "check_old_tables.tsv", sep="\t")))
     P("코드 수정 뒤의 회귀 확인: `eval_final_bench.py`에 기전 선택 인자를 넣은 뒤 LGG의 잔차 모형(시드 0)을 MCAR/순위 MNAR 30%로 "
       "다시 평가해 `results/ext/final_c3_lgg/eval_raw.tsv`와 비교했고, 48행의 z-RMSE 차이 최댓값은 0이었다.\n")
@@ -389,20 +409,20 @@ def main():
     miss = [c for c in COHS if c not in off]
     P(f"- OmicsNMF·OmiTrans: " + ("여덟 암종 모두 실행함." if not miss else f"{', '.join(U[c] for c in miss)}는 실행 안 함(이 보고서 작성 시점에 미완료)."))
     P("- OmicsNMF·OmiTrans의 하이퍼파라미터 탐색: 단계 G에서 실행함(방법당 9점 격자, 검증 z-RMSE로 선택, 선택한 설정으로 시드 3개). "
-      "1–6절의 값은 기본 설정 그대로다.")
+      "본문 표(1–6절)의 값은 저자 기본 설정이고, 탐색 후 값은 `EXT_REPORT_ADD.md` 3절에 있다.")
     P("- OmicsNMF의 THCA 첫 실행은 실패했다(`results/ext/logs/train_official_thca.log`, timing.tsv에 FAIL로 남김). "
       "학습 환자 262명을 32명씩 나누면 마지막 배치가 6명이라 성분 10개짜리 배치 NMF가 만들어지지 않았다. "
       "`official_wrap.py`에서 성분 수보다 작은 자투리 배치를 건너뛰게 고친 뒤 다시 돌렸다. "
       "다른 일곱 암종은 자투리 배치가 모두 10명 이상이라 이 수정의 영향이 없다(재실행하지 않음).")
     P("- 비교군(MOCHI 외)의 학습 시드 3개: 단계 G에서 실행함(MIMIR, PIMMS-DAE, OmicsNMF, OmiTrans의 시드 1, 2 추가). "
-      "1–6절의 값은 시드 0 단일 실행 그대로다.")
+      "1–6절의 벤치마크 값에 세 시드 평균으로 반영했다. 생물학 보존, 임상 과제의 MIMIR는 시드 0 하나다.")
     P("- 검출 한계형의 마스크 시드 3개: 해당 없음. 규칙이 결정적이라 마스크가 하나다.")
     P("- 검출 한계형의 다른 정의(층 전체 분위수, 학습 분할 기준값, 확률적 경계): 단계 G에서 실행함. "
       "확률적 경계의 잡음 크기는 0.5 하나만 돌렸다.")
     P("- 검출 한계형의 검증 분할 평가: 실행 안 함. 설계안에 없었다.")
     P("- LGG 병기 과제: 실행 불가. Xena 임상 행렬에 병기 변수가 없다. 단계 G에서 조직학적 등급(G3 대 G2) 과제로 대신 평가했다.")
-    P("- 단계 G 결과로 본문 표와 그림(5.1–5.3절, 원고 틀 Table II·III, 그림 2–4)의 비교군 값을 바꾸는 일: 하지 않았다. "
-      "세 시드 평균과 탐색 후 값은 `EXT_REPORT_ADD.md`, 엑셀 G 시트, 원고 틀 IV-I절에만 있다.")
+    P("- 생물학 보존, 하위과제, 생존 분석을 MIMIR 시드 1, 2로 반복하는 일: 실행 안 함. 단계 G의 추가 시드는 벤치마크만 평가했다.")
+    P("- `paper/final/`(세 암종 문서와 엑셀)의 비교군 값을 세 시드 평균으로 바꾸는 일: 하지 않았다. 그 폴더는 시드 0 단일 실행 그대로다.")
     P("- 탐색 후 OmicsNMF가 MNAR 두 기전에서 기본 설정보다 나빠진 원인 확인: 실행 안 함.")
     P("- SAC 원고의 학습 배치 계수 상관(0.74–0.83) 재계산: 실행 안 함. 학습·검사 분할 값으로 대체했다.")
     P("- 원고 틀 Word 파일의 조판 확인(PDF 변환): 실행 안 함. 서버에 LibreOffice가 없다. python-docx로 문단, 표, 그림 수만 확인했다.")
@@ -421,16 +441,16 @@ def main():
 
     # ---- 9. 산출물
     P("## 9. 산출물\n")
-    P("- `paper/final_ext/MOCHI_JBHI_manuscript_ext_261227.docx`: `MOCHI_JBHI_manuscript_frame_261218.docx`와 같은 구성에 여덟 암종 결과와 "
-      "단계 G 결과(IV-I절, Table VIII의 LGG 등급 행, 보충 표 S14–S17)를 채운 원고 틀. "
+    P("- `paper/final_ext/MOCHI_JBHI_manuscript_ext_261228.docx`: `MOCHI_JBHI_manuscript_frame_261218.docx`와 같은 구성에 여덟 암종 결과와 "
+      "단계 G 결과(비교군 세 시드 평균의 본문 표와 그림, IV-I절, Table VIII의 LGG 등급 행, 보충 표 S14–S17, 암종 짝 검정 문단과 보충 표 S18)를 채운 원고 틀. "
       "노란 표시는 저자 결정이 필요한 메모. 본문에 고정해 쓴 주장은 빌드할 때 결과 파일과 자동 대조한다. "
-      "`MOCHI_JBHI_manuscript_ext_261221.docx`는 단계 G 반영 전 판이다.")
-    P("- `paper/final_ext/MOCHI_results_tables_ext.xlsx`: 여덟 암종 통합 표 + 새 실험 시트 E1–E6 + 단계 G 시트 G1–G4, G_long. `tables_md/`에 같은 표의 md.")
+      "`MOCHI_JBHI_manuscript_ext_261227.docx`는 암종 짝 검정을 넣기 전 판, `MOCHI_JBHI_manuscript_ext_261221.docx`는 단계 G 반영 전 판이다.")
+    P("- `paper/final_ext/MOCHI_results_tables_ext.xlsx`: 여덟 암종 통합 표 + 새 실험 시트 E1–E6 + 단계 G 시트 G1–G4, G_long, 암종 짝 검정 시트 G5. `tables_md/`에 같은 표의 md.")
     P("- `paper/final_ext/EXT_REPORT_ADD.md`: 단계 G 보고서. `stage_g_long.tsv`는 그 긴 표.")
     P("- `paper/final_ext/figures/`: fig2_block, fig3_cell_mcar_mnar, fig4_cell_detection_limit, fig5_nsweep, fig6_size_vs_error, figS_cell_ladder (PNG 600 dpi + PDF).")
     P("- `paper/final_ext/all8/`: `make_tables.py`를 여덟 암종으로 돌린 원본. `tables_md/new5_only/`: 새 다섯 암종만의 초기 표.")
     P("- 코드: `missingness.py`(lod_mask), `eval_final_bench.py`(--mechanisms), `eval_wcorr.py`, `scripts/eval_final.sh`(lod), "
-      "`scripts/run_stage_e.sh`, `scripts/run_stage_g.sh`, `scripts/select_official_grid.py`, `scripts/check_mimir_split_ext.py`, "
+      "`scripts/run_stage_e.sh`, `scripts/run_stage_g.sh`, `scripts/select_official_grid.py`, `scripts/merge_baseline_seeds.py`, `scripts/check_mimir_split_ext.py`, "
       "`paper/final/paper_figs.py`, `paper/final_ext/*.py`.\n")
 
     # ---- 10. 결정
@@ -440,8 +460,9 @@ def main():
     P("2. 검출 한계형 결과를 본문에 넣을 범위. 30–70%에서 MOCHI가 Ridge에 뒤진다.")
     P("3. 계수 예측 상관을 근거로 한 해석 가능성 주장의 수위.")
     P("4. 그림 폭. 여러 암종을 나란히 놓은 그림은 두 단 폭(7.16 in) 기준이다.")
-    P("5. 본문 표와 그림의 비교군 값을 시드 0 단일 실행에서 세 시드 평균으로 바꿀지, OmicsNMF·OmiTrans를 탐색 후 값으로 실을지. "
-      "탐색 후 값을 쓰면 검출 한계형 30–70%의 최저 방법이 OmicsNMF에서 Ridge로 바뀐다.")
+    P("5. OmicsNMF·OmiTrans를 본문 표에 기본 설정으로 둘지 탐색 후 값으로 바꿀지. 지금은 기본 설정이 본문, 탐색 후 값이 "
+      "민감도 분석이다. 탐색 후 값을 쓰면 검출 한계형 30–70%의 최저 방법이 OmicsNMF에서 Ridge로 바뀐다.")
+    P("6. `paper/final/`의 세 암종 문서도 세 시드 평균으로 맞출지.")
     (HERE / "EXT_REPORT.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("saved", HERE / "EXT_REPORT.md", len(L), "lines")
 
